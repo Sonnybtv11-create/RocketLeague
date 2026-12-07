@@ -62,6 +62,8 @@ comment at the top of that file shows the format.
 
 - `node tools/assemble.mjs` bundles `src/` into `index.html` and `public/index.html`.
 - `node tools/run-selftests.mjs` runs the physics and game self-tests.
+- `node tools/shot.mjs "scene=freeplay&body=jeep" shots/x.png` takes a screenshot; `node tools/chase.mjs --body=kart --drive=circle`
+  takes close-ups from a camera fixed to your car (moving parts, driver animations).
 - `npx wrangler dev --port 8787` runs the website and rooms locally.
 - `node tools/e2e-lan.mjs [--relay | --block-p2p]` runs a two-browser LAN test against that local site.
 
