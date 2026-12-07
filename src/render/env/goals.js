@@ -66,7 +66,7 @@ export function createGoals(ctx, geos) {
     const mats = {
       ...shared,
       // orange reads much brighter than blue at equal intensity: balance the two
-      glow: track(new THREE.MeshBasicMaterial({ vertexColors: true, color: new THREE.Color(tc.glow).multiplyScalar((team ? 1.7 : 2.6) * (ctx.lighting?.emissive ?? 1)), name: 'goal.glow' + team })),
+      glow: track(new THREE.MeshBasicMaterial({ vertexColors: true, color: new THREE.Color(tc.glow).multiplyScalar((team ? 2.6 : 4.0) * (ctx.lighting?.emissive ?? 1)), name: 'goal.glow' + team })),
     };
     const model = new THREE.Group();
     model.name = 'goalModel' + team;

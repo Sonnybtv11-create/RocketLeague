@@ -88,17 +88,25 @@ node src/game/tests/run.mjs              # match / game tests (107, ~1 min)
 ## Checking your work (do this for anything visual)
 Chromium and Playwright are preinstalled in the cloud (on the Mac, see "Local machine" above). Headless rendering uses SwiftShader at about 5 fps, so
 the sim runs slower than real time.
-- `node tools/shot.mjs "<query>" shots/x.png [--final] [--wait=ms] [--eval="js"]` takes a full
-  screenshot. Useful queries:
+- `node tools/shot.mjs "<query>" shots/x.png [--final] [--wait=ms] [--eval="js"] [--gpu]` takes a
+  full screenshot (`--gpu`: real GPU on the Mac, much faster). Useful queries:
   - `scene=freeplay|kickoff|spectate`, `q=high`, `size=2` (team size)
   - `body=<id>`: dev override, no unlock needed
   - `cam=x,y,z,tx,ty,tz`: fixed camera in sim uu
+  - `light=day|dusk|night` (or a preset id): dev override of the arena's lighting preset
+  - hide the HUD for comparisons: `--eval="document.querySelector('#ui-root').style.display='none'"`
 - `node tools/chase.mjs --body=jeep --drive=circle --cam=0.55,0.5,-0.95 shots/c` takes close-ups
   from a camera fixed to the player's car, with scripted driving. It also prints the angles of the
   moving parts.
   - `--demo=N` demolishes the car after frame N.
   - `--match=goal|win|lose` fakes match states for the driver animations.
+  - `--q=medium`, `--extra=light=night`, `--gpu` as for shot.mjs.
   - Use it for moving parts, rigs and VFX near the car.
+- `node tools/gpuperf.mjs [--q=low,medium] [--query=...] [--extra=light=night]` measures the render
+  cost per quality level at 1080p on the real GPU (whole frame: shadow map + scene + post, fenced
+  with a pixel readback; timer queries are unreliable on ANGLE/Metal). Compare levels and runs, not
+  the 16.7 ms budget: the dev Mac is far faster than a school laptop. Report before/after numbers for
+  any rendering change.
 - Then *look* at the PNGs with the Read tool: crop or grid them with PIL to save space. `shots/` is
   gitignored.
 - Hooks: `window.__api` (`getInput()`, `startFreePlay()`), `window.__game` (`world`, `match`, `fps`)
@@ -130,6 +138,19 @@ the sim runs slower than real time.
     or hangs his head if it lost.
   - `meshpack.js`: decoder for the Blender exports. `env/`: arena, goals, pads, stadium. `vfx/`,
     `post.js`.
+  - `lighting/`: per-arena lighting. `presets.js` is data only (key light, fills, ambient,
+    reflections, sky, backdrop, haze, floodlights, emissive scale, exposure, grade, bloom, optional
+    local lights); each arena names one (`ARENA_LIGHTING` in `environment.js`, today
+    `stadium_day`; `stadium_dusk` / `stadium_night` are test presets). `lighting.js` builds the
+    lights, the camera-following shadow, the one env map per arena (captured from the arena itself)
+    and the haze; `tonecurve.js` is the shared tone curve + grade (three.js CustomToneMapping: Low
+    runs it in every material, Medium+ once in the post output pass). Things every arena shares
+    (glossy clear-coat cars, contact shadows, selective bloom, haze model) stay in code. A new arena
+    adds a preset; it shouldn't need code changes. Arena modules read `ctx.lighting` for preset
+    colours (floodlights, crowd light, backdrop tint, emissive scale).
+  - Materials with `envMap` null use `scene.environmentIntensity` and ignore their own
+    `envMapIntensity` (three.js). The lighting module hands the env map to arena materials and
+    `cars/materials.js` to car/ball materials, so per-material intensities count.
 - `src/audio/`: Web Audio. Everything is synthesised except packed recordings: `kart.js`
   (`KartLayer`, `decodeSounds`) and `*Sounds.js`. Render rigs play sounds through `ctx.sfx(name,
   pos)` -> `audio.playSfx`.

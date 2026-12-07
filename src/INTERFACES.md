@@ -37,15 +37,15 @@ Each has `type` plus payload documented in contracts.js. Positions are sim units
 
 ## ctx (passed to render modules)
 `{ THREE, renderer, scene, camera, canvas, settings (live object), quality (QUALITY preset), qualityName, arena:{sdf, normal, raycast, ring, profile, params}, carConfigs }`
-Renderer: WebGLRenderer, sRGB output, ACES tone mapping, PCFSoft shadow maps enabled.
+Renderer: WebGLRenderer, sRGB output, PCF shadow maps. Tone mapping is the arena preset's tone curve + grade (THREE.CustomToneMapping, installed by the environment from `render/lighting/`); `ctx.lighting` holds the active lighting preset (set by createEnvironment, read by post and the arena modules).
 
 ## Modules (owner → file → factory)
 | Module | File | Factory & methods |
 |---|---|---|
-| Environment (arena agent) | render/environment.js | `createEnvironment(ctx) → { object3d, update(view, dt), setQuality(name), dispose() }` — stadium, field, goals/nets, stands, crowd, lights (owns the shadow-casting light), sky, **boost pads from view.pads** |
+| Environment (arena agent) | render/environment.js | `createEnvironment(ctx) → { object3d, update(view, dt), setQuality(name), dispose() }` — stadium, field, goals/nets, stands, crowd, sky, **boost pads from view.pads**; lighting (shadow-casting key light, fills, env map, haze, tone curve) via `render/lighting/lighting.js` from the arena's preset |
 | Cars & ball (car agent) | render/cars.js | `createCarModel(ctx, {bodyId, hitbox, team, accent, name, isPlayer}) → { object3d, update(carView, dt, view), dispose() }`; `createBallModel(ctx) → { object3d, update(ballView, dt, view), dispose() }` (ball includes its floor shadow decal) |
 | VFX (vfx agent) | render/vfx.js | `createVFX(ctx) → { onEvents(events, view), update(view, dt, camera), setQuality(name), clear(), dispose() }` |
-| Post (vfx agent) | render/post.js | `createPost(ctx) → { render(), setSize(w, h, pixelRatio), setQuality(name), dispose() }` — must call renderer for the scene; bloom, tone mapping, optional SSAO/motion blur |
+| Post (vfx agent) | render/post.js | `createPost(ctx) → { render(), setSize(w, h, pixelRatio), setQuality(name), dispose() }` — must call renderer for the scene; bloom (threshold/strength from `ctx.lighting.bloom`), tone curve + grade, vignette, optional SSAO/motion blur |
 | Camera (camera agent) | camera/camera.js | `createCameraController(ctx) → { update(view, opts, dt), shake(amount 0..1), dispose() }` opts: `{mode:'car'|'spectator'|'replay'|'fixed', targetCarId, ballCam, look:{x,y}, hint:{mode, targetCarId}, fixed:{pos,target}}` |
 | Input (camera agent) | input/input.js | `createInput({canvas, settings, onAction}) → { poll(now), sampleTick() → Controls, getLook(), isBallCam(), setEnabled(b), startRebind(action, device, cb), cancelRebind(), lastDevice, dispose() }`. `onAction(name, down)` names: `pause, resetBall, debug (F3), skipReplay, scoreboard (down/up), ballCam` |
 | Audio | audio/audio.js | `createAudio({settings}) → { unlock(), onEvents(events, view), update(view, listener, dt), setVolumes(audioSettings), setPaused(b), dispose() }` listener = `{pos (THREE.Vector3), quaternion, camera, playerCarId}` |

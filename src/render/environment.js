@@ -101,7 +101,7 @@ export function createEnvironment(ctx) {
         float dB = texture2D(uDetail, duv * 0.21 + 0.37).r;
         float dd = dA * 0.6 + dB * 0.4;
         gDetailH = dA;
-        diffuseColor.rgb *= 0.70 + 0.60 * dd;
+        diffuseColor.rgb *= 0.6 + 0.8 * dd;   // clumpy turf: light and dark patches at blade-tuft scale
       }
       diffuseColor.rgb = turfGraze(diffuseColor.rgb, gGrassy);`);
   };
@@ -142,7 +142,8 @@ export function createEnvironment(ctx) {
         if (vShell > hgt) discard;
         float r = 0.4 * pow(1.0 - vShell / max(hgt, 0.001), 0.8);
         if (dot(f, f) > r * r) discard;
-        diffuseColor.rgb *= mix(0.55, 1.2, vShell / max(hgt, 0.001)) * mowSheen(vMapUv);
+        // dark roots, light tips: the blade-level contrast of Rocket League turf up close
+        diffuseColor.rgb *= mix(0.32, 1.4, pow(vShell / max(hgt, 0.001), 0.8)) * mowSheen(vMapUv);
         diffuseColor.rgb = turfGraze(diffuseColor.rgb, grassy);
       }`);
   };

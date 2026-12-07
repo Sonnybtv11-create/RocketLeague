@@ -25,7 +25,7 @@ import { QUALITY } from '../contracts.js';
 const BLOOM_LEVELS = 5;
 // defaults when no preset is active; thresholds are in post-exposure linear HDR, so lit surfaces and
 // most clear-coat highlights stay below and only emissives (trims, goal frames, pads, boost) bloom
-const BLOOM_DEFAULT = { threshold: 1.3, knee: 0.5, strength: 0.6 };
+const BLOOM_DEFAULT = { threshold: 1.8, knee: 0.6, strength: 0.6 };
 
 const VS = /* glsl */`
 precision highp float;

@@ -64,7 +64,7 @@ export const LIGHTING_PRESETS = {
       whiteBalance: 0xffffff, contrast: 1.18, saturation: 1.06,
       shadows: [-0.012, -0.004, 0.018], highlights: [0.012, 0.006, -0.01], vignette: 0.22,
     },
-    bloom: { threshold: 1.3, knee: 0.5, strength: 0.6 },
+    bloom: { threshold: 1.8, knee: 0.6, strength: 0.72 },
     lights: [],
   },
 
@@ -77,7 +77,7 @@ export const LIGHTING_PRESETS = {
       { azimuth: -60, elevation: 50, color: 0xe2e6ff, intensity: 0.9 },    // floodlights already on
       { azimuth: 250, elevation: 30, color: 0x8f7cff, intensity: 0.3 },    // violet sky from the dark side
     ],
-    ambient: { sky: 0x8a86c8, ground: 0x4a3a30, intensity: 0.5 },
+    ambient: { sky: 0x9a96d0, ground: 0x4a4434, intensity: 0.75 },
     env: { intensity: 1.0, cars: 1.45 },
     sky: {
       zenith: 0x1d2a66, mid: 0x5d5596, horizon: 0xff9f62, below: 0x4a3a40,
@@ -96,7 +96,7 @@ export const LIGHTING_PRESETS = {
       whiteBalance: 0xfff6ee, contrast: 1.16, saturation: 1.12,
       shadows: [0.006, -0.008, 0.03], highlights: [0.025, 0.008, -0.02], vignette: 0.26,
     },
-    bloom: { threshold: 1.25, knee: 0.5, strength: 0.7 },
+    bloom: { threshold: 1.7, knee: 0.6, strength: 0.7 },
     lights: [],
   },
 
@@ -105,9 +105,9 @@ export const LIGHTING_PRESETS = {
   // emissives and floodlight halos, lit skyscraper windows. Test preset: ?light=night
   stadium_night: {
     name: 'Stadium (night)',
-    key: { azimuth: 200, elevation: 64, color: 0xf2f4ff, intensity: 2.2, shadow: { intensity: 0.9, softness: 2.5 } },
+    key: { azimuth: 200, elevation: 64, color: 0xf2f4ff, intensity: 1.8, shadow: { intensity: 0.9, softness: 2.5 } },
     fills: [
-      { azimuth: 20, elevation: 58, color: 0xe6ecff, intensity: 0.75 },
+      { azimuth: 20, elevation: 58, color: 0xe6ecff, intensity: 0.6 },
       { azimuth: 110, elevation: 50, color: 0xdfe6ff, intensity: 0.3 },
       { azimuth: 290, elevation: 50, color: 0xdfe6ff, intensity: 0.3 },
     ],
@@ -130,7 +130,7 @@ export const LIGHTING_PRESETS = {
       whiteBalance: 0xf4f6ff, contrast: 1.15, saturation: 1.12,
       shadows: [-0.01, -0.002, 0.03], highlights: [0.008, 0.006, -0.004], vignette: 0.3,
     },
-    bloom: { threshold: 1.15, knee: 0.5, strength: 0.75 },
+    bloom: { threshold: 1.5, knee: 0.6, strength: 0.75 },
     lights: [
       // warm lamps on the four corner pylons, outside the glass (seen as bokeh-ish halos and a warm
       // spill on the corner ramps): only from High up, where the extra per-pixel light cost is fine

@@ -56,12 +56,12 @@ export function getPaint(team) {
   if (!m) {
     const tc = TEAM_COLORS[team] || TEAM_COLORS[0];
     m = carShading(new THREE.MeshPhysicalMaterial({
-      // Rocket League paint: saturated metallic base under a mirror clear coat. The metal flake
-      // (metalness) tints the arena's reflections with the team colour; the clear coat adds the sharp
-      // white sky / floodlight reflections on top surfaces.
-      color: tc.primary, roughness: 0.3, metalness: 0.28,
+      // Rocket League paint: a deep, saturated base (a little metal flake tints its broad sheen with
+      // the team colour) under a mirror clear coat that carries the sharp sky / floodlight reflections.
+      // More base metalness / gloss turns the paint milky under a bright sky.
+      color: tc.primary, roughness: 0.36, metalness: 0.14,
       clearcoat: 1.0, clearcoatRoughness: 0.03, envMapIntensity: 1.0, name: 'car.paint.' + team,
-    }), { flop: 0.22, ao: 0.36 });
+    }), { flop: 0.35, ao: 0.4 });
     paintCache.set(team, m); registerEnvUser(m);
   }
   return m;
@@ -72,7 +72,7 @@ export function getAccent(hex) {
   let m = accentCache.get(key);
   if (!m) {
     m = carShading(new THREE.MeshPhysicalMaterial({
-      color: new THREE.Color(key), roughness: 0.3, metalness: 0.22,
+      color: new THREE.Color(key), roughness: 0.36, metalness: 0.12,
       clearcoat: 1.0, clearcoatRoughness: 0.04, envMapIntensity: 0.9, name: 'car.accent.' + key,
     }), { flop: 0.15, ao: 0.3 });
     accentCache.set(key, m); registerEnvUser(m);
