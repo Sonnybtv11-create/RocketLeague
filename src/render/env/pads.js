@@ -101,11 +101,11 @@ export function createPads(ctx) {
   const group = new THREE.Group();
   group.name = 'boostPads';
   const metal = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.7, roughness: 0.38 });
-  const glowMat = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: true });
+  const glowMat = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: true, color: new THREE.Color().setScalar(ctx.lighting?.emissive ?? 1) });
   const flameMat = new THREE.ShaderMaterial({
     uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uTime: { value: 0 } }]),
     vertexShader: FLAME_VERT, fragmentShader: FLAME_FRAG,
-    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, forceSinglePass: true, fog: true,
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, forceSinglePass: true, fog: false, // additive: haze would add light
   });
   const orbMat = new THREE.ShaderMaterial({
     uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uTime: { value: 0 } }]),

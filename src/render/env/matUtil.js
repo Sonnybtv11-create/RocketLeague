@@ -26,8 +26,10 @@ export function setEmis(g, color, intensity = 1) {
 }
 
 // MeshStandardMaterial whose emissive radiance comes from the 'emis' vertex
-// attribute (still multiplied by emissiveMap when present).
+// attribute (still multiplied by emissiveMap when present, and by emissive * emissiveIntensity,
+// which default to 1 here so the lighting preset can scale arena glow through emissiveIntensity).
 export function vertexEmissive(mat, key) {
+  if (mat.emissive.r === 0 && mat.emissive.g === 0 && mat.emissive.b === 0) mat.emissive.setRGB(1, 1, 1);
   const prev = mat.onBeforeCompile;
   mat.onBeforeCompile = (sh, r) => {
     if (prev) prev(sh, r);
@@ -36,7 +38,7 @@ export function vertexEmissive(mat, key) {
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvEmis = emis;');
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vEmis;')
-      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance = vEmis;\n#include <emissivemap_fragment>');
+      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance = vEmis * emissive;\n#include <emissivemap_fragment>');
   };
   const prevKey = mat.customProgramCacheKey ? mat.customProgramCacheKey.bind(mat) : () => '';
   mat.customProgramCacheKey = () => `${prevKey()}|vemis|${key}`;

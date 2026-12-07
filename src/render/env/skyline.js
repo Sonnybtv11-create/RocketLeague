@@ -241,7 +241,10 @@ function makeTowerTexture() {
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
   return tex;
 }
-function buildTowers() {
+// backdrop: the preset's { tint, windows, windowColor }. The day texture is multiplied by the tint;
+// at dusk / night random office windows light up (a hashed grid in texture space, cheap: towers are
+// a few hundred pixels of screen at most).
+function buildTowers(backdrop) {
   const R = rng(4242);
   const geos = [];
   const place = (ang, dist, w, h, sides) => {
@@ -264,7 +267,27 @@ function buildTowers() {
   const merged = mergeGeos(geos);
   geos.forEach((g) => g.dispose());
   const tex = makeTowerTexture();
-  const mat = new THREE.MeshBasicMaterial({ map: tex, fog: false });
+  const mat = new THREE.MeshBasicMaterial({ map: tex, fog: false, color: new THREE.Color(backdrop.tint) });
+  const win = backdrop.windows || 0;
+  if (win > 0) {
+    const wcol = new THREE.Color(backdrop.windowColor ?? 0xffd59a);
+    mat.onBeforeCompile = (sh) => {
+      sh.uniforms.uWin = { value: win };
+      sh.uniforms.uWinCol = { value: wcol };
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', '#include <common>\nuniform float uWin;\nuniform vec3 uWinCol;\nfloat wHash(vec2 p) { p = fract(p * vec2(233.34, 851.73)); p += dot(p, p + 23.45); return fract(p.x * p.y); }')
+        .replace('#include <map_fragment>', `#include <map_fragment>
+        {
+          // 8 windows per texture repeat across, one per floor (32 per repeat) up
+          vec2 wc = vMapUv * vec2(8.0, 32.0);
+          vec2 cell = floor(wc), f = fract(wc);
+          float on = step(1.0 - 0.5 * uWin, wHash(cell + floor(cell.y / 7.0) * 3.1));
+          float pane = step(0.14, f.x) * step(f.x, 0.86) * step(0.22, f.y) * step(f.y, 0.78);
+          diffuseColor.rgb += uWinCol * on * pane * (0.6 + 0.9 * wHash(cell + 5.3)) * uWin;
+        }`);
+    };
+    mat.customProgramCacheKey = () => 'tp-tower-windows';
+  }
   const mesh = new THREE.Mesh(merged, mat);
   mesh.name = 'skyscrapers';
   mesh.frustumCulled = false;
@@ -290,13 +313,16 @@ function mergeGeos(geos) {
 }
 
 // ---------------------------------------------------------------- public
-export function createSkyline() {
+export function createSkyline(preset) {
   const group = new THREE.Group();
   group.name = 'skyline';
+  const backdrop = (preset && preset.backdrop) || { tint: 0xffffff, windows: 0 };
   const dome = buildDome();
   const arches = buildArches();
   const flags = buildFlags(arches.L, arches.H);
-  const towers = buildTowers();
+  // flags hang inside the floodlit bowl: half-way between full light and the backdrop's darkness
+  flags.group.children[0].material.color.set(0xffffff).lerp(new THREE.Color(backdrop.tint), 0.6);
+  const towers = buildTowers(backdrop);
   group.add(towers.mesh, arches.group, flags.group, dome);
   const disposables = [dome.geometry, dome.material, ...arches.disposables, ...flags.disposables, ...towers.disposables];
   return {

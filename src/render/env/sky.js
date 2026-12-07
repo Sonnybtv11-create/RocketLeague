@@ -1,5 +1,6 @@
-// Procedural sky dome (late-afternoon stadium day: deep blue zenith, hazy
-// horizon, warm sun, drifting cumulus) + distant scenery silhouettes.
+// Procedural sky dome driven by the arena's lighting preset (render/lighting/presets.js `sky`):
+// zenith/horizon gradient, glow and disc around the sun (or moon), drifting cumulus, stars and city
+// light pollution for night skies. Plus the distant scenery silhouettes (tinted by `backdrop`).
 import * as THREE from 'three';
 import { rng } from './textures.js';
 
@@ -15,9 +16,12 @@ const SKY_FRAG = /* glsl */`
 uniform vec3 uSunDir;
 uniform float uTime;
 uniform float uCloudDetail;
+uniform vec3 uZenith, uMid, uHorizon, uBelow, uGlow, uCloudLit, uCloudShade, uCityGlow;
+uniform float uGlowSize, uGlowStrength, uDisc, uDiscSize, uCloudCover, uCloudSpeed, uStars, uCityGlowStrength;
 varying vec3 vDir;
 
 float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float hash3(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.x + p.y) * p.z); }
 float noise(vec2 p) {
   vec2 i = floor(p), f = fract(p);
   vec2 u = f * f * (3.0 - 2.0 * f);
@@ -31,42 +35,61 @@ float fbm(vec2 p) {
   }
   return v;
 }
-vec3 srgb(vec3 c) { return pow(c, vec3(2.2)); }
 
 void main() {
   vec3 d = normalize(vDir);
   float h = d.y;
-  vec3 zenith = srgb(vec3(0.075, 0.27, 0.58));
-  vec3 mid = srgb(vec3(0.20, 0.52, 0.85));
-  vec3 horizon = srgb(vec3(0.68, 0.82, 0.93));
-  vec3 below = srgb(vec3(0.42, 0.52, 0.55));
-  vec3 col = h > 0.0 ? mix(mix(horizon, mid, smoothstep(0.0, 0.22, h)), zenith, smoothstep(0.18, 0.85, h)) : mix(horizon, below, smoothstep(0.0, -0.15, h));
+  vec3 col = h > 0.0
+    ? mix(mix(uHorizon, uMid, smoothstep(0.0, 0.22, h)), uZenith, smoothstep(0.18, 0.85, h))
+    : mix(uHorizon, uBelow, smoothstep(0.0, -0.15, h));
+  // light pollution / afterglow hugging the horizon
+  col += uCityGlow * uCityGlowStrength * exp(-max(h, 0.0) * 10.0) * smoothstep(-0.08, 0.0, h);
   float sd = max(dot(d, uSunDir), 0.0);
-  // warm haze around the sun + horizon
-  col += srgb(vec3(1.0, 0.78, 0.5)) * (pow(sd, 6.0) * 0.35 + pow(sd, 64.0) * 0.6) * (0.6 + 0.4 * (1.0 - abs(h)));
+  col += uGlow * uGlowStrength * (pow(sd, uGlowSize) + pow(sd, uGlowSize * 8.0) * 1.3) * (0.6 + 0.4 * (1.0 - abs(h)));
+  // stars (night): one candidate per small cell of the sky sphere
+  if (uStars > 0.0 && h > 0.02) {
+    vec3 sp = d * 260.0;
+    vec3 cell = floor(sp);
+    float r = hash3(cell);
+    vec3 off = vec3(hash3(cell + 7.1), hash3(cell + 3.7), hash3(cell + 1.3)) * 0.6 + 0.2;
+    float dist = length(fract(sp) - off);
+    float star = step(1.0 - 0.06 * uStars, r) * smoothstep(0.32, 0.0, dist);
+    star *= 0.4 + 1.6 * hash3(cell + 9.9);
+    col += vec3(0.85, 0.9, 1.0) * star * smoothstep(0.02, 0.3, h);
+  }
   // clouds (planar projection)
-  if (h > 0.0) {
-    vec2 uv = d.xz / (h + 0.12) * 1.6 + vec2(uTime * 0.004, uTime * 0.0015);
+  if (h > 0.0 && uCloudCover > 0.0) {
+    vec2 uv = d.xz / (h + 0.12) * 1.6 + vec2(uTime * 0.004, uTime * 0.0015) * uCloudSpeed;
     float n = fbm(uv);
-    float cov = smoothstep(0.50, 0.78, n);
-    float thick = smoothstep(0.5, 0.95, n);
-    vec3 cLit = srgb(vec3(1.0, 0.97, 0.92)) * 1.25;
-    vec3 cShade = srgb(vec3(0.62, 0.70, 0.82));
+    float thr = 0.78 - 0.66 * uCloudCover;
+    float cov = smoothstep(thr, thr + 0.28, n);
+    float thick = smoothstep(thr, thr + 0.45, n);
     float lit = clamp(0.55 + 0.45 * (fbm(uv + uSunDir.xz * 0.06) - n) * 6.0, 0.0, 1.0);
-    vec3 cc = mix(cShade, cLit, lit) + srgb(vec3(1.0, 0.8, 0.6)) * pow(sd, 8.0) * 0.6;
+    vec3 cc = mix(uCloudShade, uCloudLit, lit) + uGlow * pow(sd, 8.0) * 0.6 * uGlowStrength;
     float fade = smoothstep(0.02, 0.25, h);
     col = mix(col, cc, cov * fade * (0.55 + 0.45 * thick));
   }
-  // sun disc
-  col += srgb(vec3(1.0, 0.95, 0.85)) * smoothstep(0.9993, 0.9997, sd) * 18.0;
+  // sun / moon disc
+  col += mix(uGlow, vec3(1.0), 0.6) * smoothstep(uDiscSize, uDiscSize + (1.0 - uDiscSize) * 0.6, sd) * uDisc;
   gl_FragColor = vec4(col, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }`;
 
-export function createSky(sunDir, radius = 1800) {
+// preset: the full lighting preset; sunDir: three-space unit vector to the disc/glow
+export function createSky(preset, sunDir, radius = 1800) {
+  const s = preset.sky;
+  const C = (hex) => new THREE.Color(hex);
   const mat = new THREE.ShaderMaterial({
-    uniforms: { uSunDir: { value: sunDir.clone() }, uTime: { value: 0 }, uCloudDetail: { value: 6 } },
+    uniforms: {
+      uSunDir: { value: sunDir.clone() }, uTime: { value: 0 }, uCloudDetail: { value: 6 },
+      uZenith: { value: C(s.zenith) }, uMid: { value: C(s.mid) }, uHorizon: { value: C(s.horizon) }, uBelow: { value: C(s.below) },
+      uGlow: { value: C(s.glow) }, uGlowSize: { value: s.glowSize }, uGlowStrength: { value: s.glowStrength },
+      uDisc: { value: s.disc }, uDiscSize: { value: s.discSize },
+      uCloudCover: { value: s.clouds?.cover ?? 0 }, uCloudLit: { value: C(s.clouds?.lit ?? 0xffffff) }, uCloudShade: { value: C(s.clouds?.shade ?? 0x888888) },
+      uCloudSpeed: { value: s.clouds?.speed ?? 1 },
+      uStars: { value: s.stars || 0 }, uCityGlow: { value: C(s.cityGlow ?? 0) }, uCityGlowStrength: { value: s.cityGlowStrength || 0 },
+    },
     vertexShader: SKY_VERT, fragmentShader: SKY_FRAG,
     side: THREE.BackSide, depthWrite: false, depthTest: true, fog: false,
   });
@@ -77,9 +100,9 @@ export function createSky(sunDir, radius = 1800) {
   return mesh;
 }
 
-// Distant scenery: mountain range, green hills and a skyline cluster, one mesh
-// with vertex colours already blended towards the haze colour.
-export function createScenery() {
+// Distant scenery: mountain range and green hills, one mesh with vertex colours already blended
+// towards a daylight haze; the preset's backdrop tint darkens / warms it for other times of day.
+export function createScenery(preset) {
   const R = rng(4242);
   const pos = [], col = [], idx = [];
   const haze = new THREE.Color(0xa9c6dc);
@@ -121,7 +144,7 @@ export function createScenery() {
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
   g.setIndex(idx);
-  const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, fog: false }));
+  const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, fog: false, color: new THREE.Color(preset?.backdrop?.tint ?? 0xffffff) }));
   m.name = 'scenery';
   m.frustumCulled = false;
   return m;

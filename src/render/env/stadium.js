@@ -155,9 +155,9 @@ void main() {
   vec3 col = c * uLight * shade;
   col = mix(col, mix(col, vec3(dot(col, vec3(0.3, 0.5, 0.2))), 0.45) * 0.8, far);
   gl_FragColor = vec4(col, cov);
+  #include <fog_fragment>
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
-  #include <fog_fragment>
 }`;
 
 function buildCrowd(path, quality) {
@@ -279,7 +279,9 @@ export function createStadium(ctx) {
   const seatTex = makeSeatTexture(renderer); track(seatTex.map); track(seatTex.bumpMap);
   const seatGeo = track(buildStrips(path, [[SEC.lower, 256, ROW_DEPTH * 8 * 1.18], [SEC.upper, 256, ROW_DEPTH * 8 * 1.18]]));
   const seatMat = track(new THREE.MeshStandardMaterial({ map: seatTex.map, bumpMap: seatTex.bumpMap, bumpScale: 2, roughness: 0.85, metalness: 0.0, side: THREE.DoubleSide }));
-  const seatMesh = new THREE.Mesh(seatGeo, seatMat); seatMesh.castShadow = true;
+  // a low sun (dusk presets) would throw the stands' shadow over most of the pitch: the preset can
+  // turn that off (key.shadow.stands: false) to keep the pitch evenly lit and readable
+  const seatMesh = new THREE.Mesh(seatGeo, seatMat); seatMesh.castShadow = ctx.lighting?.key?.shadow?.stands !== false;
   group.add(seatMesh);
 
   // LED ribbons (front fascia above the arena wall + mid-tier ribbon)
@@ -395,6 +397,16 @@ export function createStadium(ctx) {
   group.add(crowd);
   track(crowd.geometry); track(crowd.material);
 
+  // lighting preset: crowd light, floodlight lamp faces + halos, LED ribbon brightness
+  const L = ctx.lighting;
+  const haloSize = (L && L.floodlights.haloSize) || 1;
+  if (L) {
+    crowd.material.uniforms.uLight.value.set(L.crowd.light);
+    rigMats.light.color.set(L.floodlights.color).multiplyScalar(L.floodlights.intensity);
+    glowMat.uniforms.uColor.value.set(L.floodlights.color).multiplyScalar(L.floodlights.halo);
+    ribMat.emissiveIntensity = 1.1 * (L.emissive ?? 1);
+  }
+
   let time = 0, excite = 0.1;
   return {
     object3d: group,
@@ -408,7 +420,7 @@ export function createStadium(ctx) {
       // point size scale: pixels per metre at distance 1
       const h = renderer.domElement.height;
       const fov = camera ? camera.fov : 70;
-      glowMat.uniforms.uScale.value = h / (2 * Math.tan(THREE.MathUtils.degToRad(fov) / 2)) * 0.01;
+      glowMat.uniforms.uScale.value = h / (2 * Math.tan(THREE.MathUtils.degToRad(fov) / 2)) * 0.01 * haloSize;
     },
     setCrowd(q) { crowd.geometry.instanceCount = Math.round(crowd.geometry.userData.total * q); crowd.visible = q > 0; },
     setDetail(level) {

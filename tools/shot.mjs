@@ -1,6 +1,6 @@
 // Headless screenshot tool for the visual QA loop.
 // Usage:
-//   node tools/shot.mjs "<query string>" out.png [--wait=ms] [--w=1920 --h=1080] [--final] [--eval="js"]
+//   node tools/shot.mjs "<query string>" out.png [--wait=ms] [--w=1920 --h=1080] [--final] [--gpu] [--eval="js"]
 // Examples:
 //   node tools/shot.mjs "scene=kickoff&q=high" shots/kickoff.png
 //   node tools/shot.mjs "cam=0,-7000,1500,0,0,0" shots/wide.png
@@ -37,7 +37,10 @@ const url = `http://127.0.0.1:${port}/${page0}?shot=1&${query}`;
 
 const browser = await chromium.launch({
   executablePath: existsSync('/opt/pw-browsers/chromium-1194/chrome-linux/chrome') ? '/opt/pw-browsers/chromium-1194/chrome-linux/chrome' : undefined,
-  args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'],
+  // --gpu: real GPU (macOS Metal via ANGLE): ~60 fps and real-time physics instead of SwiftShader's ~5 fps
+  args: opt.gpu
+    ? ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required']
+    : ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'],
 });
 const page = await browser.newPage({ viewport: { width: W, height: H } });
 page.setDefaultTimeout(240000);

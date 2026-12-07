@@ -8,8 +8,10 @@
 //   3. motion blur (opt.)  sceneRT colour+depth -> mbRT (single-sample).
 //   4. bloom               dual-filter chain at quality.bloomScale x canvas: soft-threshold prefilter,
 //                          13-tap downsamples, tent upsamples (additive) — single-sample HalfFloat.
-//   5. output              scene * AO + bloom -> exposure -> ACES -> sRGB, straight to the canvas
-//                          (or to an 8-bit target + FXAA when quality.msaa == 0).
+//   5. output              scene * AO + bloom -> the arena's tone curve + grade (render/lighting/tonecurve.js,
+//                          the same function Low runs inside its materials) -> sRGB -> vignette,
+//                          straight to the canvas (or to an 8-bit target + FXAA when quality.msaa == 0).
+// Bloom threshold / strength and the vignette come from the arena's lighting preset (ctx.lighting).
 // Nothing is ever composited back into the MSAA target (safe on tile GPUs that invalidate the
 // multisampled colour after resolve). 'low' (quality.bloom false) bypasses everything: renderer.render().
 // Shadow maps: autoUpdate is disabled and needsUpdate set once per frame, so extra scene passes
@@ -21,9 +23,9 @@ import { FXAAShader } from 'three/addons/shaders/FXAAShader.js';
 import { QUALITY } from '../contracts.js';
 
 const BLOOM_LEVELS = 5;
-const BLOOM_THRESHOLD = 1.25;   // linear HDR; lit surfaces & clear-coat highlights stay below
-const BLOOM_KNEE = 0.5;
-const BLOOM_STRENGTH = 0.55;
+// defaults when no preset is active; thresholds are in post-exposure linear HDR, so lit surfaces and
+// most clear-coat highlights stay below and only emissives (trims, goal frames, pads, boost) bloom
+const BLOOM_DEFAULT = { threshold: 1.3, knee: 0.5, strength: 0.6 };
 
 const VS = /* glsl */`
 precision highp float;
@@ -38,8 +40,9 @@ uniform sampler2D tSrc;
 uniform vec2 uTexel;
 uniform float uThreshold;
 uniform float uKnee;
+uniform float uExposure;
 varying vec2 vUv;
-vec3 tap(vec2 o) { return min(texture2D(tSrc, vUv + o * uTexel).rgb, vec3(40.0)); }
+vec3 tap(vec2 o) { return min(texture2D(tSrc, vUv + o * uTexel).rgb * uExposure, vec3(40.0)); }
 void main() {
   // 4 bilinear taps cover the source footprint when downscaling 2-4x
   vec3 c = (tap(vec2(-1.0, -1.0)) + tap(vec2(1.0, -1.0)) + tap(vec2(-1.0, 1.0)) + tap(vec2(1.0, 1.0))) * 0.25;
@@ -112,6 +115,8 @@ uniform sampler2D tAO;
 uniform float uBloom;
 uniform float uAO;
 uniform float uAspect;
+uniform float uVignette;
+uniform float uExposure;
 #include <tonemapping_pars_fragment>
 #include <colorspace_pars_fragment>
 varying vec2 vUv;
@@ -120,9 +125,12 @@ void main() {
   #ifdef USE_AO
     c.rgb *= mix(1.0, texture2D(tAO, vUv).r, uAO);
   #endif
-  c.rgb += texture2D(tBloom, vUv).rgb * uBloom;
+  // bloom was built from exposed colour: bring it back to scene scale before the tone curve
+  c.rgb += texture2D(tBloom, vUv).rgb * (uBloom / uExposure);
   c.a = 1.0;
-  #if defined(ACES_FILMIC_TONE_MAPPING)
+  #if defined(CUSTOM_TONE_MAPPING)
+    c.rgb = CustomToneMapping(c.rgb);
+  #elif defined(ACES_FILMIC_TONE_MAPPING)
     c.rgb = ACESFilmicToneMapping(c.rgb);
   #elif defined(AGX_TONE_MAPPING)
     c.rgb = AgXToneMapping(c.rgb);
@@ -134,14 +142,10 @@ void main() {
   #ifdef SRGB_TRANSFER
     c = sRGBTransferOETF(c);
   #endif
-  // grade (display space): slightly muted saturation, a gentle S-curve and a soft lens vignette,
-  // so the frame reads like a camera image instead of flat flood-filled colour
+  // the grade lives in the tone curve; here only a soft lens vignette (display space)
   vec3 g = clamp(c.rgb, 0.0, 1.0);
-  float lum = dot(g, vec3(0.2126, 0.7152, 0.0722));
-  g = mix(vec3(lum), g, 0.9);
-  g = mix(g, g * g * (3.0 - 2.0 * g), 0.22);
   vec2 v = (vUv - 0.5) * vec2(uAspect, 1.0);
-  g *= 1.0 - 0.3 * smoothstep(0.4, 1.15, length(v));
+  g *= 1.0 - uVignette * smoothstep(0.45, 1.2, length(v));
   gl_FragColor = vec4(g, 1.0);
 }`;
 
@@ -157,7 +161,7 @@ export function createPost(ctx) {
   let sceneRT = null, mbRT = null, ldrRT = null, gtao = null;
   const bloomRT = [];
 
-  const prefilterMat = raw(PREFILTER_FS, { tSrc: { value: null }, uTexel: { value: new THREE.Vector2() }, uThreshold: { value: BLOOM_THRESHOLD }, uKnee: { value: BLOOM_KNEE } });
+  const prefilterMat = raw(PREFILTER_FS, { tSrc: { value: null }, uTexel: { value: new THREE.Vector2() }, uThreshold: { value: BLOOM_DEFAULT.threshold }, uKnee: { value: BLOOM_DEFAULT.knee }, uExposure: { value: 1 } });
   const downMat = raw(DOWN_FS, { tSrc: { value: null }, uTexel: { value: new THREE.Vector2() } });
   const upMat = raw(UP_FS, { tSrc: { value: null }, uTexel: { value: new THREE.Vector2() } },
     { blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor });
@@ -168,7 +172,8 @@ export function createPost(ctx) {
   });
   const outMat = raw(OUT_FS, {
     tScene: { value: null }, tBloom: { value: null }, tAO: { value: null },
-    uBloom: { value: BLOOM_STRENGTH }, uAO: { value: 0.85 }, uAspect: { value: 16 / 9 }, toneMappingExposure: { value: 1 },
+    uBloom: { value: BLOOM_DEFAULT.strength }, uAO: { value: 0.85 }, uAspect: { value: 16 / 9 }, toneMappingExposure: { value: 1 },
+    uVignette: { value: 0.22 }, uExposure: { value: 1 },
   });
   const fxaaMat = new THREE.ShaderMaterial({
     uniforms: THREE.UniformsUtils.clone(FXAAShader.uniforms), vertexShader: FXAAShader.vertexShader, fragmentShader: FXAAShader.fragmentShader,
@@ -246,13 +251,26 @@ export function createPost(ctx) {
     const d = {};
     if (THREE.ColorManagement.getTransfer(renderer.outputColorSpace) === THREE.SRGBTransfer) d.SRGB_TRANSFER = '';
     const tm = renderer.toneMapping;
-    if (tm === THREE.ACESFilmicToneMapping) d.ACES_FILMIC_TONE_MAPPING = '';
+    if (tm === THREE.CustomToneMapping) d.CUSTOM_TONE_MAPPING = '';
+    else if (tm === THREE.ACESFilmicToneMapping) d.ACES_FILMIC_TONE_MAPPING = '';
     else if (tm === THREE.AgXToneMapping) d.AGX_TONE_MAPPING = '';
     else if (tm === THREE.NeutralToneMapping) d.NEUTRAL_TONE_MAPPING = '';
     else if (tm === THREE.LinearToneMapping) d.LINEAR_TONE_MAPPING = '';
     if (gtao) d.USE_AO = '';
     outMat.defines = d;
     outMat.needsUpdate = true;
+  }
+
+  function applyPreset() {
+    const L = ctx.lighting;
+    const b = (L && L.bloom) || BLOOM_DEFAULT;
+    const exp = renderer.toneMappingExposure || 1;
+    prefilterMat.uniforms.uThreshold.value = b.threshold;
+    prefilterMat.uniforms.uKnee.value = b.knee;
+    prefilterMat.uniforms.uExposure.value = exp;
+    outMat.uniforms.uBloom.value = b.strength;
+    outMat.uniforms.uExposure.value = exp;
+    outMat.uniforms.uVignette.value = L && L.grade ? (L.grade.vignette ?? 0.22) : 0.22;
   }
 
   function renderBloom(src) {
@@ -311,9 +329,10 @@ export function createPost(ctx) {
       }
 
       // 4. bloom (single-sample chain)
+      applyPreset();
       const bloomTex = renderBloom(sceneRT.texture);
 
-      // 5. output: scene*AO + bloom -> ACES -> sRGB
+      // 5. output: scene*AO + bloom -> tone curve + grade -> sRGB -> vignette
       updateOutputDefines();
       outMat.uniforms.tScene.value = src;
       outMat.uniforms.tBloom.value = bloomTex;

@@ -2,7 +2,7 @@
 // Paint is cached per team, accent per colour; everything else is shared by all cars.
 // A small procedural "stadium" environment map is generated once (PMREM) and used as the
 // cars' reflection source ONLY while the scene has no environment of its own — as soon as
-// the environment module sets scene.environment, materials fall back to it automatically.
+// the environment module sets scene.environment, materials switch to it (syncEnvironment).
 import * as THREE from 'three';
 import { TEAM_COLORS } from '../../contracts.js';
 
@@ -47,7 +47,7 @@ export function getSharedMaterials() {
     tyre: new THREE.MeshStandardMaterial({ color: 0x151619, roughness: 0.72, metalness: 0.0, name: 'car.tyre' }),
     rim: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.28, metalness: 0.85, name: 'car.rim' }),
   };
-  for (const m of Object.values(shared)) if (!m.isMeshDepthMaterial && !m.isMeshBasicMaterial) envUsers.add(m);
+  for (const m of Object.values(shared)) if (!m.isMeshDepthMaterial && !m.isMeshBasicMaterial) registerEnvUser(m);
   return shared;
 }
 
@@ -56,10 +56,13 @@ export function getPaint(team) {
   if (!m) {
     const tc = TEAM_COLORS[team] || TEAM_COLORS[0];
     m = carShading(new THREE.MeshPhysicalMaterial({
-      color: tc.primary, roughness: 0.34, metalness: 0.06,
-      clearcoat: 1.0, clearcoatRoughness: 0.07, envMapIntensity: 1.0, name: 'car.paint.' + team,
-    }), { flop: 0.18, ao: 0.32 });
-    paintCache.set(team, m); envUsers.add(m);
+      // Rocket League paint: saturated metallic base under a mirror clear coat. The metal flake
+      // (metalness) tints the arena's reflections with the team colour; the clear coat adds the sharp
+      // white sky / floodlight reflections on top surfaces.
+      color: tc.primary, roughness: 0.3, metalness: 0.28,
+      clearcoat: 1.0, clearcoatRoughness: 0.03, envMapIntensity: 1.0, name: 'car.paint.' + team,
+    }), { flop: 0.22, ao: 0.36 });
+    paintCache.set(team, m); registerEnvUser(m);
   }
   return m;
 }
@@ -69,15 +72,26 @@ export function getAccent(hex) {
   let m = accentCache.get(key);
   if (!m) {
     m = carShading(new THREE.MeshPhysicalMaterial({
-      color: new THREE.Color(key), roughness: 0.34, metalness: 0.06,
-      clearcoat: 1.0, clearcoatRoughness: 0.08, envMapIntensity: 0.9, name: 'car.accent.' + key,
+      color: new THREE.Color(key), roughness: 0.3, metalness: 0.22,
+      clearcoat: 1.0, clearcoatRoughness: 0.04, envMapIntensity: 0.9, name: 'car.accent.' + key,
     }), { flop: 0.15, ao: 0.3 });
-    accentCache.set(key, m); envUsers.add(m);
+    accentCache.set(key, m); registerEnvUser(m);
   }
   return m;
 }
 
-export function registerEnvUser(m) { envUsers.add(m); if (envState === 'fallback' && fallbackEnv) { m.envMap = fallbackEnv; m.needsUpdate = true; } }
+export function registerEnvUser(m) { envUsers.add(m); if (envTex) applyEnv(m, envTex, envScale); }
+
+// Reflection source for car / ball materials. They get the env map assigned explicitly (not through
+// scene.environment), so their own envMapIntensity counts, scaled by the arena preset's `env.cars`.
+let envTex = null, envScale = 1;
+function applyEnv(m, tex, scale) {
+  if (m.userData.envBase === undefined) m.userData.envBase = m.envMapIntensity;
+  const had = !!m.envMap;
+  m.envMap = tex;
+  m.envMapIntensity = m.userData.envBase * scale;
+  if (!had) m.needsUpdate = true;
+}
 
 // Procedural stadium-ish environment: dark night sky gradient, a ring of floodlight banks,
 // lit stands and a green pitch below. Used only until the scene supplies scene.environment.
@@ -121,13 +135,19 @@ function buildFallbackEnv(renderer) {
   return rt.texture;
 }
 
-// Called every frame by car/ball models (cheap): switches reflection source if needed.
+// Called every frame by car/ball models (cheap): follows the scene's environment map (it is rebuilt
+// when the quality level changes) or falls back to the procedural one.
 export function syncEnvironment(ctx) {
-  const want = ctx.scene && ctx.scene.environment ? 'scene' : 'fallback';
-  if (want === envState) return;
-  if (want === 'fallback' && !fallbackEnv) {
+  const sceneEnv = ctx.scene && ctx.scene.environment;
+  const scale = sceneEnv ? (ctx.scene.userData.carEnvScale ?? 1) : 1;
+  if (sceneEnv && sceneEnv === envTex && scale === envScale) return;
+  if (!sceneEnv && envState === 'fallback') return;
+  if (!sceneEnv && !fallbackEnv) {
     try { fallbackEnv = buildFallbackEnv(ctx.renderer); } catch (e) { fallbackEnv = null; }
   }
-  envState = want;
-  for (const m of envUsers) { m.envMap = want === 'fallback' ? fallbackEnv : null; m.needsUpdate = true; }
+  envState = sceneEnv ? 'scene' : 'fallback';
+  envTex = sceneEnv || fallbackEnv;
+  envScale = scale;
+  if (!envTex) return;
+  for (const m of envUsers) applyEnv(m, envTex, envScale);
 }

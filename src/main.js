@@ -105,7 +105,7 @@ const game = {
   lan: null,      // 'host' | 'client' while a LAN match is running
 };
 window.__game = game; // debug / automation hook
-window.__render = { renderer, scene, camera, ctx };
+window.__render = { renderer, scene, camera, ctx, post };
 
 const MENU_CAR_SHIFT = -40;   // uu; negative moves the car left on screen
 const MENU_CAM_ANGLE = -0.8;  // camera bearing relative to the car's heading (rad): nose towards screen-left

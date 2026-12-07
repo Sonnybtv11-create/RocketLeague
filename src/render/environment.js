@@ -7,8 +7,9 @@
 // walls/ceiling with glowing mullions, goals (glowing frames, nets, team-lit
 // interiors), two-tier stand bowl with an instanced animated crowd, roof with
 // floodlight banks, procedural sky + distant scenery, boost pads from
-// view.pads, and all scene lighting (shadow-casting sun, hemisphere fill,
-// PMREM environment map for reflections).
+// view.pads. All scene lighting (key light + shadow, fills, ambient, reflections,
+// haze, tone curve) comes from the arena's lighting preset through
+// render/lighting/lighting.js.
 import * as THREE from 'three';
 import { QUALITY, TEAM_COLORS } from '../contracts.js';
 import { ARENA_PARAMS } from '../sim/arena.js';
@@ -21,38 +22,20 @@ import { createGoals } from './env/goals.js';
 import { createStadium } from './env/stadium.js';
 import { buildWallDetail } from './env/wallDetail.js';
 import { createSkyline } from './env/skyline.js';
+import { resolvePreset } from './lighting/presets.js';
+import { createLighting, presetDir } from './lighting/lighting.js';
 
 const S = 0.01;
 const { X, Y, H, GW, GD } = ARENA_PARAMS;
 
-// Sun direction (towards the sun), sim coords -> three (x, z, y)
-const SUN_SIM = new THREE.Vector3(-0.64, 0.2, 0.74).normalize();
-const SUN_DIR = new THREE.Vector3(SUN_SIM.x, SUN_SIM.z, SUN_SIM.y);
-const HAZE = 0xa9c6dc;
-
-// glowing vertical light lines on the glass (team coloured), following the profile
-// env-map scene: sky + pitch + stands ring + floodlights, rendered once to PMREM
-function buildEnvScene(skyMaterial) {
-  const sc = new THREE.Scene();
-  const sky = new THREE.Mesh(new THREE.SphereGeometry(400, 32, 16), skyMaterial);
-  sc.add(sky);
-  const pitch = new THREE.Mesh(new THREE.PlaneGeometry(82, 102), new THREE.MeshBasicMaterial({ color: 0x3f7a35 }));
-  pitch.rotation.x = -Math.PI / 2; sc.add(pitch);
-  const outer = new THREE.Mesh(new THREE.CircleGeometry(390, 32), new THREE.MeshBasicMaterial({ color: 0x4d6045 }));
-  outer.rotation.x = -Math.PI / 2; outer.position.y = -0.5; sc.add(outer);
-  const stands = new THREE.Mesh(new THREE.CylinderGeometry(95, 70, 45, 32, 1, true), new THREE.MeshBasicMaterial({ color: 0x4a4f5c, side: THREE.BackSide }));
-  stands.position.y = 22; sc.add(stands);
-  const walls = new THREE.Mesh(new THREE.CylinderGeometry(52, 52, 6.4, 32, 1, true), new THREE.MeshBasicMaterial({ color: 0xb8bec8, side: THREE.BackSide }));
-  walls.position.y = 3.2; sc.add(walls);
-  const lampMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1, 0.95, 0.85).multiplyScalar(6) });
-  for (let i = 0; i < 16; i++) {
-    const a = i / 16 * Math.PI * 2;
-    const l = new THREE.Mesh(new THREE.BoxGeometry(8, 2, 0.5), lampMat);
-    l.position.set(Math.cos(a) * 75, 50, Math.sin(a) * 75);
-    l.lookAt(0, 0, 0);
-    sc.add(l);
-  }
-  return sc;
+// The arena's lighting preset (render/lighting/presets.js). Every arena names one; a future arena
+// with its own look adds a preset there and points at it here. Dev override: ?light=day|dusk|night
+// (or any preset id).
+export const ARENA_LIGHTING = 'stadium_day';
+function lightingPresetId(ctx) {
+  if (ctx.lightingPreset) return ctx.lightingPreset;
+  const m = typeof location !== 'undefined' && /[?&]light=([\w-]+)/.exec(location.search);
+  return m ? m[1] : ARENA_LIGHTING;
 }
 
 // Mown-turf sheen: alternate stripes have their blades laid towards +y or -y, so each stripe looks
@@ -65,7 +48,19 @@ float mowSheen(vec2 muv) {
   vec3 mow = normalize((viewMatrix * vec4(0.0, 0.0, 1.0, 0.0)).xyz);
   vec3 look = normalize(-vViewPosition);
   return 1.0 + 0.24 * dir * dot(look, mow);
-}`;
+}
+// Grazing-angle sheen: at a low angle you mostly see blade tips catching the sky and sun, so turf
+// gets lighter and greyer with distance (Rocket League: dark green underfoot, pale grey-green far
+// away). grassy masks it to grass (not paint, aprons or concrete).
+vec3 turfGraze(vec3 c, float grassy) {
+  vec3 look = normalize(-vViewPosition);
+  vec3 up = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+  float g = pow(1.0 - clamp(dot(look, up), 0.0, 1.0), 3.0) * grassy;
+  float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  vec3 tip = mix(vec3(l) * vec3(0.95, 1.0, 1.02), c, 0.5) * 2.1;
+  return mix(c, tip, g * 0.62);
+}
+float turfMask(vec3 c) { return smoothstep(0.02, 0.06, c.g - max(c.r, c.b)); }`;
 
 export function createEnvironment(ctx) {
   const { renderer, scene } = ctx;
@@ -74,6 +69,8 @@ export function createEnvironment(ctx) {
   const disposables = [];
   const track = (o) => { disposables.push(o); return o; };
   const maxAniso = Math.min(16, renderer.capabilities.getMaxAnisotropy());
+  const preset = resolvePreset(lightingPresetId(ctx));
+  ctx.lighting = preset;   // read by the post chain (exposure, grade, bloom) and the arena modules
 
   // ------------------------------------------------------------ arena shell
   const geos = buildArenaGeometries();
@@ -96,6 +93,7 @@ export function createEnvironment(ctx) {
         normal = perturbNormalArb( - vViewPosition, normal, dH, faceDirection );
       #endif`)
       .replace('#include <map_fragment>', `#include <map_fragment>
+      float gGrassy = turfMask(diffuseColor.rgb);
       diffuseColor.rgb *= mowSheen(vMapUv);
       {
         vec2 duv = vMapUv * vec2(${(2 * X / 95).toFixed(2)}, ${(2 * Y / 95).toFixed(2)});
@@ -104,7 +102,8 @@ export function createEnvironment(ctx) {
         float dd = dA * 0.6 + dB * 0.4;
         gDetailH = dA;
         diffuseColor.rgb *= 0.70 + 0.60 * dd;
-      }`);
+      }
+      diffuseColor.rgb = turfGraze(diffuseColor.rgb, gGrassy);`);
   };
   floorMat.customProgramCacheKey = () => 'tp-field';
   const floor = new THREE.Mesh(geos.floor, floorMat);
@@ -136,14 +135,15 @@ export function createEnvironment(ctx) {
       if (vShell > gReach) discard;`)
       .replace('#include <map_fragment>', `#include <map_fragment>
       {
-        float grassy = smoothstep(0.035, 0.09, diffuseColor.g - max(diffuseColor.r, diffuseColor.b));
+        float grassy = turfMask(diffuseColor.rgb);
         vec2 cell = floor(vBlade);
         vec2 f = fract(vBlade) - 0.5 + (vec2(gHash(cell + 3.1), gHash(cell + 7.7)) - 0.5) * 0.35;
         float hgt = (0.35 + 0.65 * gHash(cell)) * grassy * gReach;
         if (vShell > hgt) discard;
         float r = 0.4 * pow(1.0 - vShell / max(hgt, 0.001), 0.8);
         if (dot(f, f) > r * r) discard;
-        diffuseColor.rgb *= mix(0.62, 1.12, vShell / max(hgt, 0.001)) * mowSheen(vMapUv);
+        diffuseColor.rgb *= mix(0.55, 1.2, vShell / max(hgt, 0.001)) * mowSheen(vMapUv);
+        diffuseColor.rgb = turfGraze(diffuseColor.rgb, grassy);
       }`);
   };
   grassMat.customProgramCacheKey = () => 'tp-grass';
@@ -169,7 +169,7 @@ export function createEnvironment(ctx) {
     scaleUV(geos.lower[0], -1 / WALL_TILE, 0.5 / V_LOWER, 0, 0);
     scaleUV(geos.lower[1], 1 / WALL_TILE, 0.5 / V_LOWER, 0, 0.5);
     const m = track(new THREE.MeshStandardMaterial({
-      map: tx.map, emissive: 0xffffff, emissiveMap: tx.emissiveMap, emissiveIntensity: 1.6, bumpMap: tx.bumpMap, bumpScale: 2.5,
+      map: tx.map, emissive: 0xffffff, emissiveMap: tx.emissiveMap, emissiveIntensity: 1.6 * preset.emissive, bumpMap: tx.bumpMap, bumpScale: 2.5,
       roughness: 0.55, metalness: 0.1, side: THREE.DoubleSide, envMapIntensity: 0.6,
     }));
     // back faces (seen only from outside the arena) are a plain dark structure
@@ -210,6 +210,10 @@ export function createEnvironment(ctx) {
     const gm = track(vertexEmissive(new THREE.MeshStandardMaterial({
       map: hex, emissiveMap: hex, vertexColors: true, transparent: true,
       roughness: 0.15, metalness: 0.0, side: THREE.DoubleSide, depthWrite: false, forceSinglePass: true,
+      emissiveIntensity: preset.emissive,
+      // mostly reflection + glowing hex lines: a lit diffuse tint would hang over the stands as a
+      // coloured veil (very visible against dark night stands)
+      color: new THREE.Color().setScalar(0.45),
     }), 'glass'));
     const glass = new THREE.Mesh(track(merge(parts)), gm);
     glass.renderOrder = 3; glass.name = 'glass';
@@ -223,7 +227,7 @@ export function createEnvironment(ctx) {
     const wm = new THREE.Mesh(lit, track(new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.65, roughness: 0.34, envMapIntensity: 0.9 })));
     wm.name = 'wallDetail'; wm.receiveShadow = true; wm.castShadow = true;
     root.add(wm);
-    const wg = new THREE.Mesh(track(wd.glow), track(new THREE.MeshBasicMaterial({ vertexColors: true })));
+    const wg = new THREE.Mesh(track(wd.glow), track(new THREE.MeshBasicMaterial({ vertexColors: true, color: new THREE.Color().setScalar(preset.emissive) })));
     wg.name = 'wallGlow';
     root.add(wg);
     for (const k of ['metal', 'dark']) if (wd[k]) wd[k].dispose();
@@ -234,122 +238,32 @@ export function createEnvironment(ctx) {
   root.add(goals.object3d);
   const stadium = createStadium(ctx);
   root.add(stadium.object3d);
-  const skyline = createSkyline();
+  const skyline = createSkyline(preset);
   root.add(skyline.object3d);
   const pads = createPads(ctx);
   root.add(pads.object3d);
 
   // ------------------------------------------------------------ sky + scenery
-  const sky = createSky(SUN_DIR, 1800);
+  const s = preset.sky;
+  const discDir = s.discAzimuth !== undefined ? presetDir(s.discAzimuth, s.discElevation) : presetDir(preset.key.azimuth, preset.key.elevation);
+  const sky = createSky(preset, discDir, 1800);
   track(sky.geometry); track(sky.material);
   root.add(sky);
-  const scenery = createScenery();
+  const scenery = createScenery(preset);
   track(scenery.geometry); track(scenery.material);
   root.add(scenery);
 
-  // ------------------------------------------------------------ lighting
-  const sun = new THREE.DirectionalLight(0xffeed6, 2.4);
-  sun.castShadow = true;
-  sun.shadow.bias = -0.0004;
-  sun.shadow.normalBias = 0.025;
-  sun.shadow.radius = 2.5;   // soft penumbra (PCF, Vogel-disk taps)
-  const target = new THREE.Object3D();
-  sun.target = target;
-  root.add(target);
-  // Shadow camera follows the view: a SHADOW_HALF-metre square (light space) centred on the point of
-  // the pitch the camera looks at, snapped to whole shadow texels so edges don't crawl as it moves.
-  // This keeps car and ball shadows sharp (2048 px over ~56 m) instead of spreading the map over the
-  // whole arena. The depth range reaches the stands, so they still shadow the pitch edges in view.
-  const SHADOW_HALF = 28, SHADOW_DIST = 320;
-  const cam = sun.shadow.camera;
-  cam.left = -SHADOW_HALF; cam.right = SHADOW_HALF; cam.bottom = -SHADOW_HALF; cam.top = SHADOW_HALF;
-  cam.near = 1; cam.far = SHADOW_DIST + 120;
-  cam.updateProjectionMatrix();
-  const lightRot = new THREE.Matrix4().lookAt(SUN_DIR, new THREE.Vector3(), new THREE.Vector3(0, 1, 0));
-  const lightInv = lightRot.clone().invert();
-  const _f = new THREE.Vector3(), _d = new THREE.Vector3(), _ls = new THREE.Vector3();
-  const LIM_X = X * S - 4, LIM_Z = (Y + GD) * S - 4;
-  function fitShadow(camera) {
-    if (!camera) return;
-    // focus: where the view ray meets the floor (or 22 m ahead when looking up), clamped to the arena
-    camera.getWorldPosition(_f); camera.getWorldDirection(_d);
-    let t = _d.y < -0.05 ? Math.min(22, -_f.y / _d.y) : 22;
-    _f.addScaledVector(_d, t);
-    _f.x = Math.max(-LIM_X, Math.min(LIM_X, _f.x)); _f.z = Math.max(-LIM_Z, Math.min(LIM_Z, _f.z)); _f.y = 0;
-    // snap in light space
-    const texel = (2 * SHADOW_HALF) / sun.shadow.mapSize.x;
-    _ls.copy(_f).applyMatrix4(lightInv);
-    _ls.x = Math.round(_ls.x / texel) * texel; _ls.y = Math.round(_ls.y / texel) * texel;
-    _f.copy(_ls).applyMatrix4(lightRot);
-    target.position.copy(_f);
-    sun.position.copy(SUN_DIR).multiplyScalar(SHADOW_DIST).add(_f);
-    target.updateMatrixWorld();
-  }
-  sun.position.copy(SUN_DIR).multiplyScalar(SHADOW_DIST);
-  root.add(sun);
-  const hemi = new THREE.HemisphereLight(0xc4dcff, 0x5a5a50, 0.5);
-  root.add(hemi);
-  // floodlight fill: the roof-ring lamps light the arena from every side, so the side away from the
-  // sun is never flat ambient. A cooler, unshadowed key from the opposite quarter models that.
-  const fill = new THREE.DirectionalLight(0xdfe8ff, 0.5);
-  fill.position.set(-SUN_DIR.x, Math.max(0.6, SUN_DIR.y), -SUN_DIR.z).multiplyScalar(300);
-  root.add(fill);
-
-  // environment map (reflections / IBL)
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  const envScene = buildEnvScene(sky.material);
-  let envRT = null, envSize = 0;
-  // Reflections: capture the real stadium (stands, lights, dome, skyline) from just above the
-  // centre spot, so cars and the ball mirror the actual arena. The environment group is borrowed
-  // into a capture scene for the six cube renders, then put back. Falls back to the simple stand-in.
-  const captureScene = new THREE.Scene();
-  captureScene.background = new THREE.Color(HAZE);
-  function captureReal(size) {
-    const parent = root.parent;
-    const prevEnv = scene.environment;
-    try {
-      captureScene.add(root);
-      captureScene.environment = prevEnv;
-      captureScene.environmentIntensity = scene.environmentIntensity;
-      return pmrem.fromScene(captureScene, 0.0, 0.3, 1900, { size, position: new THREE.Vector3(0, 1.6, 0) });
-    } catch (e) {
-      return null;
-    } finally {
-      if (parent) parent.add(root); else captureScene.remove(root);
-    }
-  }
-  const standIn = (size) => pmrem.fromScene(envScene, 0.02, 0.1, 1000, { size, position: new THREE.Vector3(0, 3, 0) });
-  function buildEnv(size) {
-    if (size === envSize && envRT) return;
-    // the first time, light the arena with the stand-in so the capture itself has sensible reflections
-    if (!envRT) { envRT = standIn(size); scene.environment = envRT.texture; }
-    const old = envRT;
-    envRT = captureReal(size) || standIn(size);
-    envSize = size;
-    scene.environment = envRT.texture;
-    old.dispose();
-  }
-
-  const prev = { environment: scene.environment, fog: scene.fog, background: scene.background, envInt: scene.environmentIntensity };
-  scene.fog = new THREE.Fog(HAZE, 260, 1900);
-  scene.background = new THREE.Color(HAZE);
-  scene.environmentIntensity = 0.6;
+  // ------------------------------------------------------------ lighting (preset driven)
+  const lighting = createLighting(ctx, preset, { root, arenaHalfX: X * S, arenaHalfZ: (Y + GD) * S });
 
   // ------------------------------------------------------------ quality
   // Only touch what changed. The environment map is built lazily a couple of
   // frames after start-up (keeps PMREM work off the critical start-up path).
-  let envWanted = 128, envDelay = 2, curDetail = -1;
+  let curDetail = -1;
   function setQuality(name) {
     const q = QUALITY[name] || QUALITY.high;
-    const sm = q.shadowMap || 2048;
-    if (sun.shadow.mapSize.x !== sm) {
-      sun.shadow.mapSize.set(sm, sm);
-      if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
-    }
+    lighting.setQuality(name, q);
     stadium.setCrowd(q.crowd ?? 1);
-    const lvl = q.reflections ?? 1;
-    envWanted = [64, 128, 256][Math.max(0, Math.min(2, lvl))];
-    if (envDelay <= 0) buildEnv(envWanted);
     const detailLvl = name === 'low' ? 0 : (name === 'medium' ? 1 : 2);
     if (detailLvl !== curDetail) {
       const wasLow = curDetail === 0;
@@ -368,26 +282,21 @@ export function createEnvironment(ctx) {
   let time = 0;
   return {
     object3d: root,
+    lighting,
     update(view, dt) {
       dt = Math.min(dt || 0, 0.1);
       time += dt;
       sky.material.uniforms.uTime.value = time;
-      if (envDelay > 0 && --envDelay === 0) buildEnv(envWanted);
       if (view) pads.update(view, dt);
       stadium.update(view, dt, ctx.camera);
-      fitShadow(ctx.camera);
+      lighting.update(ctx.camera);
     },
     setQuality,
     setGrass,
     dispose() {
       pads.dispose(); goals.dispose(); stadium.dispose(); skyline.dispose();
       for (const d of disposables) d.dispose && d.dispose();
-      if (envRT) envRT.dispose();
-      pmrem.dispose();
-      envScene.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material && o.material !== sky.material) o.material.dispose(); });
-      if (sun.shadow.map) sun.shadow.map.dispose();
-      scene.environment = prev.environment; scene.fog = prev.fog; scene.background = prev.background;
-      if (prev.envInt !== undefined) scene.environmentIntensity = prev.envInt;
+      lighting.dispose();
     },
   };
 }

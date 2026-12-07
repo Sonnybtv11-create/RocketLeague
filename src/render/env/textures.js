@@ -76,7 +76,9 @@ export function makeFieldTextures(renderer) {
   for (let iy = -STRIPES / 2; iy < STRIPES / 2; iy++) {
     const light = (iy & 1) === 0;
     const team = iy < 0 ? 0 : 1;
-    let r = light ? 45 : 40, gg = light ? 99 : 91, b = light ? 38 : 35;
+    // darker, slightly blue-green turf (bright, saturated green reads as cheap plastic); the floor
+    // shader adds the pale grazing-angle sheen that makes far turf read grey-green like Rocket League
+    let r = light ? 38 : 33, gg = light ? 78 : 69, b = light ? 38 : 34;
     if (team === 0) { r -= 2; b += 4; } else { r += 4; b -= 2; }
     g.fillStyle = `rgb(${r},${gg},${b})`;
     g.fillRect(-X, iy * STRIPE_W, 2 * X, STRIPE_W);

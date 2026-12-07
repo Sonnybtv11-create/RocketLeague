@@ -10,6 +10,8 @@
 //     --demo=N                   demolish the car right after frame N (tests the demo sequence)
 //     --match=goal|win|lose      fake the match view: a goal by the player's team / match won / lost
 //     --scene=freeplay           any ?scene= value (freeplay, kickoff, spectate)
+//     --q=high --extra=light=night   quality level and extra query parameters
+//     --gpu                      real GPU (Mac: Metal) instead of SwiftShader
 // Writes <out_prefix>-<i>.png (default shots/chase) and prints each frame's part angles and the fps.
 // Headless rendering runs at ~5 fps, so the sim runs slower than real time: allow for it in --step.
 import { createServer } from 'node:http';
@@ -38,13 +40,14 @@ const server = createServer((req, res) => {
   res.end(readFileSync(f));
 });
 await new Promise((r) => server.listen(0, r));
-const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+// --gpu: real GPU (macOS Metal via ANGLE) for real-time speed; default SwiftShader
+const browser = await chromium.launch({ args: opt.gpu ? ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] : ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 const page = await browser.newPage({ viewport: { width: 1100, height: 700 } });
 page.setDefaultTimeout(240000);
 const logs = [];
 page.on('console', (m) => logs.push(m.text()));
 page.on('pageerror', (e) => logs.push('ERR ' + e.message));
-await page.goto(`http://127.0.0.1:${server.address().port}/src/dev.html?shot=1&scene=${SCENE}&q=high&body=${BODY}&cardebug=1`);
+await page.goto(`http://127.0.0.1:${server.address().port}/src/dev.html?shot=1&scene=${SCENE}&q=${opt.q || 'high'}&body=${BODY}&cardebug=1&${opt.extra || ''}`);
 await page.waitForFunction(() => window.__ready === true, null, { timeout: 240000 });
 
 await page.evaluate(([body, drive, cam, match]) => {
