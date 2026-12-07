@@ -11,20 +11,23 @@ Original title, cars, arena, sounds and UI; all assets are generated in code.
 Only external dependency: Three.js r186 (ES module from jsDelivr via the import map).
 
 CONTROLS (all remappable in Settings > Bindings; saved in localStorage)
-  Keyboard & mouse            Gamepad (standard mapping)
-  W / S   throttle / reverse   RT / LT   throttle / reverse
+  Default (keyboard only)       Gamepad (standard mapping)
+  W / S   throttle / reverse    RT / LT   throttle / reverse
   A / D   steer, air yaw        Left stick  steer / pitch / yaw
-  Arrows  air pitch / yaw       A          jump
-  Right mouse  jump             B          boost
-  Left mouse   boost            X          powerslide / air roll
+  I / K or Up / Down  air pitch A          jump
+  Left / Right  air yaw         B          boost
+  Space   jump                  X          powerslide / air roll
+  J       boost                 LB / RB    air roll left / right
   Left Shift   powerslide / free air roll (A/D roll while held)
-  Q / E   air roll left/right   LB / RB    air roll left / right
-  Space   ball cam              Y          ball cam
-  Tab     scoreboard            Back/View  scoreboard
-  R       reset ball (free play) D-pad up  reset ball (free play)
-  Esc     pause                 Start      pause
+  Q / E   air roll left/right   Y          ball cam
+  L       ball cam              Back/View  scoreboard
+  U       free look (hold)      D-pad up   reset ball (free play)
+  Tab     scoreboard            Start      pause
+  R       reset ball (free play)
+  Esc     pause
   F3      debug overlay + physics self-tests
-  Right stick / mouse (when enabled): free look
+  Secondary layout (Settings > Controls): keyboard & mouse, right mouse jump,
+  left mouse boost, middle mouse free look, Space ball cam.
 
 PHYSICS SOURCES
   * RocketSim by ZealanL (github.com/ZealanL/RocketSim, MIT License, (c) 2022 ZealanL):
@@ -5233,26 +5236,24 @@ function interpolateFrames(a, b, t) {
 // src/game/settings.js
 var KEY = "turbopitch.v1";
 var DEFAULT_BINDINGS = {
-  // keyboard/mouse: values are KeyboardEvent.code or 'Mouse0'/'Mouse1'/'Mouse2'
+  // keyboard: values are KeyboardEvent.code or 'Mouse0'/'Mouse1'/'Mouse2'.
+  // Default layout: keyboard only, no trackpad needed (MacBook-friendly).
   kb: {
     throttle: ["KeyW"],
     reverse: ["KeyS"],
     steerLeft: ["KeyA"],
     steerRight: ["KeyD"],
-    pitchUp: ["ArrowDown"],
-    // nose up (pull back)
-    pitchDown: ["ArrowUp"],
-    // nose down
+    pitchUp: ["KeyK", "ArrowDown"],
+    pitchDown: ["KeyI", "ArrowUp"],
     yawLeft: ["ArrowLeft"],
     yawRight: ["ArrowRight"],
-    jump: ["Mouse2"],
-    boost: ["Mouse0"],
+    jump: ["Space"],
+    boost: ["KeyJ"],
     powerslide: ["ShiftLeft"],
     airRollLeft: ["KeyQ"],
     airRollRight: ["KeyE"],
-    freeLook: ["Mouse1"],
-    // hold + move mouse to look around
-    ballCam: ["Space"],
+    freeLook: ["KeyU"],
+    ballCam: ["KeyL"],
     resetBall: ["KeyR"],
     scoreboard: ["Tab"],
     pause: ["Escape"]
@@ -5287,36 +5288,40 @@ var DEFAULT_BINDINGS = {
     lookY: "a3"
   }
 };
+var SECONDARY_KB = {
+  throttle: ["KeyW"],
+  reverse: ["KeyS"],
+  steerLeft: ["KeyA"],
+  steerRight: ["KeyD"],
+  pitchUp: ["ArrowDown"],
+  // nose up (pull back)
+  pitchDown: ["ArrowUp"],
+  // nose down
+  yawLeft: ["ArrowLeft"],
+  yawRight: ["ArrowRight"],
+  jump: ["Mouse2"],
+  boost: ["Mouse0"],
+  powerslide: ["ShiftLeft"],
+  airRollLeft: ["KeyQ"],
+  airRollRight: ["KeyE"],
+  freeLook: ["Mouse1"],
+  // hold + move mouse to look around
+  ballCam: ["Space"],
+  resetBall: ["KeyR"],
+  scoreboard: ["Tab"],
+  pause: ["Escape"]
+};
 var CONTROL_PRESETS = {
-  kbm: {
-    name: "Keyboard & mouse",
-    hint: "Right click jump, left click boost (game defaults)",
+  macbook: {
+    name: "Default",
+    hint: "Keyboard only, no trackpad: Space jump, J boost, I / K pitch, L ball cam",
     kb: DEFAULT_BINDINGS.kb,
     controls: { mouseAirPitch: false, kbThrottlePitch: true }
   },
-  macbook: {
-    name: "MacBook",
-    hint: "Keyboard only, no trackpad: Space jump, J boost, I / K pitch, L ball cam",
-    kb: {
-      throttle: ["KeyW"],
-      reverse: ["KeyS"],
-      steerLeft: ["KeyA"],
-      steerRight: ["KeyD"],
-      pitchUp: ["KeyK", "ArrowDown"],
-      pitchDown: ["KeyI", "ArrowUp"],
-      yawLeft: ["ArrowLeft"],
-      yawRight: ["ArrowRight"],
-      jump: ["Space"],
-      boost: ["KeyJ"],
-      powerslide: ["ShiftLeft"],
-      airRollLeft: ["KeyQ"],
-      airRollRight: ["KeyE"],
-      freeLook: ["KeyU"],
-      ballCam: ["KeyL"],
-      resetBall: ["KeyR"],
-      scoreboard: ["Tab"],
-      pause: ["Escape"]
-    },
+  kbm: {
+    name: "Secondary",
+    hint: "Keyboard & mouse: right click jump, left click boost, Space ball cam",
+    kb: SECONDARY_KB,
     controls: { mouseAirPitch: false, kbThrottlePitch: true }
   }
 };
@@ -5366,8 +5371,8 @@ var DEFAULT_SETTINGS = {
     invertPitch: false,
     kbThrottlePitch: true,
     // W/S also pitch the car in the air (RL keyboard default)
-    preset: "kbm"
-    // control layout: 'kbm' | 'macbook' (see CONTROL_PRESETS)
+    preset: "macbook"
+    // control layout: 'macbook' (Default) | 'kbm' (Secondary), see CONTROL_PRESETS
   },
   bindings: JSON.parse(JSON.stringify(DEFAULT_BINDINGS)),
   graphics: { quality: "high", motionBlur: false, fpsCap: 0, showFps: false, nameplates: true, renderScale: 1, grass: true },

@@ -3,11 +3,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createInputCore, deadzone1, deadzone2, readPadBinding, TICK_MS } from '../core.js';
-import { DEFAULT_SETTINGS } from '../../game/settings.js';
+import { DEFAULT_SETTINGS, applyControlPreset } from '../../game/settings.js';
 
 const fresh = () => JSON.parse(JSON.stringify(DEFAULT_SETTINGS));
 function mk(over = {}) {
   const settings = fresh();
+  applyControlPreset(settings, 'kbm'); // these tests use the mouse buttons of the Secondary layout
   Object.assign(settings.controls, over.controls || {});
   Object.assign(settings.camera, over.camera || {});
   const actions = [];

@@ -142,7 +142,7 @@ export function createMenus({ api, settings, stats, onOpenChange }) {
     });
     return h('div.tp-row', h('div.nm', label, hint ? h('small', hint) : null), t, val);
   }
-  // Control layout picker: Keyboard & mouse / MacBook (keyboard only)
+  // Control layout picker: Default (keyboard only) / Secondary (keyboard & mouse)
   function presetRow() {
     const cur = currentControlPreset(settings);
     const opts = Object.entries(CONTROL_PRESETS).map(([id, p]) => [id, p.name]);

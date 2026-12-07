@@ -4,23 +4,24 @@
 const KEY = 'turbopitch.v1';
 
 export const DEFAULT_BINDINGS = {
-  // keyboard/mouse: values are KeyboardEvent.code or 'Mouse0'/'Mouse1'/'Mouse2'
+  // keyboard: values are KeyboardEvent.code or 'Mouse0'/'Mouse1'/'Mouse2'.
+  // Default layout: keyboard only, no trackpad needed (MacBook-friendly).
   kb: {
     throttle: ['KeyW'],
     reverse: ['KeyS'],
     steerLeft: ['KeyA'],
     steerRight: ['KeyD'],
-    pitchUp: ['ArrowDown'],      // nose up (pull back)
-    pitchDown: ['ArrowUp'],      // nose down
+    pitchUp: ['KeyK', 'ArrowDown'],
+    pitchDown: ['KeyI', 'ArrowUp'],
     yawLeft: ['ArrowLeft'],
     yawRight: ['ArrowRight'],
-    jump: ['Mouse2'],
-    boost: ['Mouse0'],
+    jump: ['Space'],
+    boost: ['KeyJ'],
     powerslide: ['ShiftLeft'],
     airRollLeft: ['KeyQ'],
     airRollRight: ['KeyE'],
-    freeLook: ['Mouse1'],      // hold + move mouse to look around
-    ballCam: ['Space'],
+    freeLook: ['KeyU'],
+    ballCam: ['KeyL'],
     resetBall: ['KeyR'],
     scoreboard: ['Tab'],
     pause: ['Escape'],
@@ -45,38 +46,41 @@ export const DEFAULT_BINDINGS = {
   },
 };
 
+// Secondary layout: keyboard & mouse, Rocket League's PC defaults (right click jump, left click boost).
+const SECONDARY_KB = {
+  throttle: ['KeyW'],
+  reverse: ['KeyS'],
+  steerLeft: ['KeyA'],
+  steerRight: ['KeyD'],
+  pitchUp: ['ArrowDown'],      // nose up (pull back)
+  pitchDown: ['ArrowUp'],      // nose down
+  yawLeft: ['ArrowLeft'],
+  yawRight: ['ArrowRight'],
+  jump: ['Mouse2'],
+  boost: ['Mouse0'],
+  powerslide: ['ShiftLeft'],
+  airRollLeft: ['KeyQ'],
+  airRollRight: ['KeyE'],
+  freeLook: ['Mouse1'],      // hold + move mouse to look around
+  ballCam: ['Space'],
+  resetBall: ['KeyR'],
+  scoreboard: ['Tab'],
+  pause: ['Escape'],
+};
+
 // One-click control layouts (Settings › Controls). Each sets the keyboard bindings plus a
 // couple of keyboard options; gamepad bindings are untouched.
 export const CONTROL_PRESETS = {
-  kbm: {
-    name: 'Keyboard & mouse',
-    hint: 'Right click jump, left click boost (game defaults)',
+  macbook: {
+    name: 'Default',
+    hint: 'Keyboard only, no trackpad: Space jump, J boost, I / K pitch, L ball cam',
     kb: DEFAULT_BINDINGS.kb,
     controls: { mouseAirPitch: false, kbThrottlePitch: true },
   },
-  macbook: {
-    name: 'MacBook',
-    hint: 'Keyboard only, no trackpad: Space jump, J boost, I / K pitch, L ball cam',
-    kb: {
-      throttle: ['KeyW'],
-      reverse: ['KeyS'],
-      steerLeft: ['KeyA'],
-      steerRight: ['KeyD'],
-      pitchUp: ['KeyK', 'ArrowDown'],
-      pitchDown: ['KeyI', 'ArrowUp'],
-      yawLeft: ['ArrowLeft'],
-      yawRight: ['ArrowRight'],
-      jump: ['Space'],
-      boost: ['KeyJ'],
-      powerslide: ['ShiftLeft'],
-      airRollLeft: ['KeyQ'],
-      airRollRight: ['KeyE'],
-      freeLook: ['KeyU'],
-      ballCam: ['KeyL'],
-      resetBall: ['KeyR'],
-      scoreboard: ['Tab'],
-      pause: ['Escape'],
-    },
+  kbm: {
+    name: 'Secondary',
+    hint: 'Keyboard & mouse: right click jump, left click boost, Space ball cam',
+    kb: SECONDARY_KB,
     controls: { mouseAirPitch: false, kbThrottlePitch: true },
   },
 };
@@ -117,7 +121,7 @@ export const DEFAULT_SETTINGS = {
     kbAirRollMode: 'yaw',   // A/D: 'yaw' in air (default) ; with powerslide held = roll
     invertPitch: false,
     kbThrottlePitch: true,  // W/S also pitch the car in the air (RL keyboard default)
-    preset: 'kbm',          // control layout: 'kbm' | 'macbook' (see CONTROL_PRESETS)
+    preset: 'macbook',      // control layout: 'macbook' (Default) | 'kbm' (Secondary), see CONTROL_PRESETS
   },
   bindings: JSON.parse(JSON.stringify(DEFAULT_BINDINGS)),
   graphics: { quality: 'high', motionBlur: false, fpsCap: 0, showFps: false, nameplates: true, renderScale: 1.0, grass: true },

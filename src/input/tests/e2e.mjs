@@ -3,8 +3,8 @@
 //   node src/input/tests/e2e.mjs [--shots=shots]
 // Checks:
 //   1. free play: hold W for 1 s of sim time -> forward speed > 800
-//   2. RMB tap (down/up 3 ms apart) -> car jumps within a few ticks
-//   3. Space toggles ball cam; Esc fires pause; F3 does not throw
+//   2. Space tap (down/up 3 ms apart) -> car jumps within a few ticks
+//   3. L toggles ball cam; Esc fires pause; F3 does not throw
 //   4. camera never inside a wall: drive into a corner and up a side wall, sample the camera
 //      every frame, assert arena SDF(camera) > 20
 //   5. zero console errors
@@ -77,33 +77,35 @@ try {
   const before = await player(page);
   await page.evaluate(() => {
     window.__press = null;
-    addEventListener('mousedown', () => { window.__press = { tick: window.__game.world.tick, t: performance.now() }; });
+    addEventListener('keydown', (e) => { if (e.code !== 'Space') return; window.__press = { tick: window.__game.world.tick, t: performance.now() }; });
   });
-  await page.mouse.move(640, 420);
-  await page.mouse.down({ button: 'right' });
+  await page.keyboard.down('Space');
   await page.waitForTimeout(3);
-  await page.mouse.up({ button: 'right' });
+  await page.keyboard.up('Space');
   // when did the jump start? (tick - jumpTime/dt) vs the last completed tick at the press
   let jumped = null;
-  for (let i = 0; i < 100 && !jumped; i++) {
-    jumped = await page.evaluate(() => {
+  // wait on sim progress, not wall time: headless software GL can take a second per frame
+  const pressTick = before.tick;
+  for (const t0 = Date.now(); !jumped && Date.now() - t0 < 30000;) {
+    jumped = await page.evaluate((pt) => {
       const g = window.__game; const c = g.world.getCar(g.playerCarId);
-      if (!c.hasJumped) return null;
+      if (!c.hasJumped) return g.world.tick > pt + 30 ? false : null;
       return { startTick: g.world.tick - Math.round(c.jumpTime / g.world.dt) + 1, press: window.__press };
-    });
+    }, pressTick);
+    if (jumped === false) { jumped = null; break; }
     if (!jumped) await page.waitForTimeout(5);
   }
   const lag = jumped && jumped.press ? jumped.startTick - jumped.press.tick : null;
-  check('RMB tap (3 ms) -> car jumps on one of the first ticks simulated after the press', !!jumped && before.onGround && lag !== null && lag >= 1 && lag <= 9,
+  check('Space tap (3 ms) -> car jumps on one of the first ticks simulated after the press', !!jumped && before.onGround && lag !== null && lag >= 1 && lag <= 9,
     jumped ? `press after tick ${jumped.press && jumped.press.tick}, jump impulse on tick ${jumped.startTick} (+${lag}; the next frame runs up to 8 ticks covering the time since the press)` : 'never jumped');
 
   // ------------------------------------------------------------ 3 UI actions
-  await page.keyboard.press('Space');
+  await page.keyboard.press('KeyL');
   await waitSim(page, 0.05);
   // the ballCam flag rides along with the Controls sampled into the player car
   const inputBallCam = await page.evaluate(() => window.__game.world.getCar(window.__game.playerCarId).controls.ballCam);
-  check('Space toggles ball cam (default on -> off)', inputBallCam === false, `controls.ballCam=${inputBallCam}`);
-  await page.keyboard.press('Space');
+  check('L toggles ball cam (default on -> off)', inputBallCam === false, `controls.ballCam=${inputBallCam}`);
+  await page.keyboard.press('KeyL');
   await page.keyboard.press('F3');
   await page.keyboard.press('F3');
   await page.keyboard.press('Escape');
@@ -156,9 +158,9 @@ try {
     const key = sc.reverse ? 'KeyS' : 'KeyW';
     await page2.keyboard.down(key);
     await page2.mouse.move(640, 420);
-    if (!sc.reverse) await page2.mouse.down({ button: 'left' }); // boost up the wall
+    if (!sc.reverse) await page2.keyboard.down('KeyJ'); // boost up the wall
     await waitSim(page2, 1.2);
-    if (!sc.reverse) await page2.mouse.up({ button: 'left' });
+    if (!sc.reverse) await page2.keyboard.up('KeyJ');
     await waitSim(page2, 1.0);
     const state = await page2.evaluate(() => {
       const g = window.__game; const c = g.world.getCar(g.playerCarId);
