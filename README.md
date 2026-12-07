@@ -49,7 +49,7 @@ but not LAN play. The LAN screen will say "Network play isn't set up on this web
 - **Your name:** type a new one and press Save or Enter. It's used in matches and LAN lobbies.
 - **Your level and rank.**
 - **Stats on this device:** games played, wins, losses, win rate, win streaks, MVPs, goals, assists,
-  saves, shots and demolitions. Every exhibition and LAN match you finish counts; free play doesn't.
+  saves, shots and demolitions. Every match vs bots and LAN match you finish counts; free play doesn't.
   They're saved in this browser, so another computer has its own stats.
 - **Redeem a code:** a code unlocks items on your profile, such as a car skin. Unlocked items are listed
   underneath and stay unlocked on this device.

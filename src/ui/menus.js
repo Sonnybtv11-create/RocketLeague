@@ -237,7 +237,7 @@ export function createMenus({ api, settings, stats, onOpenChange }) {
       const ITEMS = [
         { key: 'lan', label: 'Play LAN', desc: 'Play with friends on the same network.',
           sub: [['Host game', lanHost], ['Join game', () => push('lanjoin')], ['How it works', () => push('lan')]] },
-        { key: 'exh', label: 'Exhibition', desc: 'Play an offline match against bots.', go: () => push('play') },
+        { key: 'exh', label: 'Play vs Bots', desc: 'Play an offline match against bots.', go: () => push('play') },
         { key: 'train', label: 'Training', desc: 'Practice on your own with the ball prediction line and unlimited boost.',
           sub: [['Free play', () => api.startFreePlay({ bodyId: settings.game.carBody, accent: settings.game.accent, playerTeam: settings.game.team })],
             ['Free play options', () => push('freeplay')]] },
@@ -336,7 +336,7 @@ export function createMenus({ api, settings, stats, onOpenChange }) {
       });
       const mySize = () => (cfg.custom ? (cfg.playerTeam === 1 ? cfg.orangeSize : cfg.blueSize) : cfg.teamSize);
       const body = findBody(settings.game.carBody);
-      p.append(h('div.tp-shade-r'), title('Play', 'Exhibition vs bots'));
+      p.append(h('div.tp-shade-r'), title('Play vs Bots', 'Offline match'));
       const panel = h('div.tp-panel.tp-scroll', { style: { right: 'calc(var(--u) * 3)', top: 'calc(var(--u) * 13)', width: 'min(calc(var(--u) * 70), 44vw)', maxHeight: 'calc(100% - var(--u) * 21)', padding: 'calc(var(--u) * 2.2) calc(var(--u) * 2.8)' } });
       panel.append(
         group('Mode', seg([[1, '1v1', 'Duel'], [2, '2v2', 'Doubles'], [3, '3v3', 'Standard'], ['custom', 'Custom', 'Any mix']], cfg.custom ? 'custom' : cfg.teamSize, (v) => {
@@ -557,7 +557,7 @@ export function createMenus({ api, settings, stats, onOpenChange }) {
       tile(matches ? ((st.saves || 0) / matches).toFixed(2) : '—', 'Saves / game');
       tile(st.firstPlayed ? new Date(st.firstPlayed).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '—', 'Playing since');
       panel.append(h('div.tp-sect', 'Stats on this device'), tiles,
-        h('div.tp-note.tp-prof-small', 'Exhibition and LAN matches count. Free play doesn’t. Stats stay in this browser on this device.'));
+        h('div.tp-note.tp-prof-small', 'Matches against bots and LAN matches count. Free play doesn’t. Stats stay in this browser on this device.'));
 
       // redeem code -> unlocks items on this profile
       const codeIn = h('input.tp-input.tp-modin', { type: 'text', autocomplete: 'off', spellcheck: 'false', maxlength: '19', placeholder: REWARD_CODE_EXAMPLE, 'data-nav': '', 'data-key': 'prof-code-in', 'aria-label': 'Reward code' });
@@ -718,7 +718,7 @@ export function createMenus({ api, settings, stats, onOpenChange }) {
       const game = api.getGame ? api.getGame() : null;
       const fp = api.isFreePlay ? api.isFreePlay() : false;
       let sub = 'Free play';
-      if (!fp && game) sub = `${game.lan ? 'LAN match' : 'Exhibition'} ${(game.cfg && game.cfg.teamSize) || 1}v${(game.cfg && game.cfg.teamSize) || 1}`;
+      if (!fp && game) sub = `${game.lan ? 'LAN match' : 'Vs bots'} ${(game.cfg && game.cfg.teamSize) || 1}v${(game.cfg && game.cfg.teamSize) || 1}`;
       if (game && game.lan) sub += ' · the match keeps running';
       p.append(h('div.tp-shade-full'), h('div.tp-paused-title', 'PAUSED', h('small', sub)));
       const items = [btn('Resume', () => api.resumeGame())];
