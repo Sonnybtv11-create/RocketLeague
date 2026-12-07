@@ -21614,10 +21614,12 @@ var round3 = (v) => Math.round((v || 0) * 1e3) / 1e3;
 init_math();
 init_contracts();
 var MAX_QUEUE = 12;
+var BACKLOG_WINDOW = 60;
+var BACKLOG_SPARE = 1;
 var P2P_WAIT_MS = 4e3;
-var RELAY_SNAP_MS = 30;
-var RELAY_INPUT_MS = 30;
-var RENDER_DELAY = { p2p: 5, relay: 10 };
+var RELAY_SNAP_MS = 20;
+var RELAY_INPUT_MS = 15;
+var RENDER_DELAY = { p2p: 5, relay: 6 };
 var JOIN_TIMEOUT_MS = 15e3;
 var NET_PROTOCOL = 2;
 var isVec = (v) => v && typeof v === "object" && !Array.isArray(v) && typeof v.x === "number" && typeof v.y === "number" && typeof v.z === "number" && Object.keys(v).length === 3;
@@ -21716,6 +21718,20 @@ function createNetHost({ onChange, onLeave }) {
     s2.status = "joining";
     changed();
   }
+  function trimBacklog(s2) {
+    const n = s2.queue.length;
+    if (n < s2.qMin) s2.qMin = n;
+    if (++s2.qN >= BACKLOG_WINDOW) {
+      s2.drain = Math.max(0, s2.qMin - BACKLOG_SPARE);
+      s2.qMin = Infinity;
+      s2.qN = 0;
+    }
+    const held = (s2.last.jump ? 1 : 0) | (s2.last.boost ? 2 : 0) | (s2.last.handbrake ? 4 : 0);
+    if (s2.drain > 0 && n >= 2 && s2.queue[0][5] === held) {
+      s2.queue.shift();
+      s2.drain--;
+    }
+  }
   async function onPeerJoin(rid) {
     if (slots.some((x) => x.rid === rid)) return;
     const s2 = {
@@ -21733,7 +21749,10 @@ function createNetHost({ onChange, onLeave }) {
       carId: -1,
       queue: [],
       last: makeControls(),
-      timer: 0
+      timer: 0,
+      qMin: Infinity,
+      qN: 0,
+      drain: 0
     };
     slots.push(s2);
     changed();
@@ -21872,7 +21891,7 @@ function createNetHost({ onChange, onLeave }) {
       }
       const now2 = performance.now();
       if (relayed && room && now2 - lastRelayAt >= RELAY_SNAP_MS) {
-        lastRelayAt = now2;
+        lastRelayAt = Math.max(lastRelayAt + RELAY_SNAP_MS, now2 - RELAY_SNAP_MS);
         room.sendBin(buf);
       }
     },
@@ -21880,6 +21899,7 @@ function createNetHost({ onChange, onLeave }) {
     takeControls(carId) {
       const s2 = slots.find((x) => x.carId === carId && x.status === "connected");
       if (!s2) return null;
+      trimBacklog(s2);
       if (s2.queue.length) unpackControls(s2.queue.shift(), s2.last);
       return { ...s2.last };
     },

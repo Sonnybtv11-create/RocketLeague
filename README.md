@@ -39,7 +39,7 @@ but not LAN play. The LAN screen will say "Network play isn't set up on this web
   that doesn't open, which is normal on school Wi-Fi, the game goes through the website's room.
   The lobby shows which one each player got: **Direct** or **Via website**.
 - **Free plan budget:** relayed play uses the Worker's free daily allowance of Durable Object
-  requests. Roughly several hours of 1v1 a day; bigger lobbies use it faster. Direct connections
+  requests. Roughly a few hours of relayed 1v1 a day; bigger lobbies use it faster. Direct connections
   use almost none. Usage is shown in the Cloudflare dashboard.
 
 ## Profile and reward codes

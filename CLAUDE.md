@@ -39,6 +39,13 @@ node src/game/tests/run.mjs              # match / game tests (107, ~1 min)
 - npm warns that it skipped esbuild's install script. That's harmless: the build works without it.
 - PIL isn't installed on the Mac. Shrink screenshots with
   `sips -Z 1000 shots/x.png --out <scratchpad>/x.png` before reading them.
+- Headless Chromium on the Mac can use the real GPU: launch it with
+  `args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist']` for a steady 60 fps and
+  real-time physics (SwiftShader manages ~8 fps). Use that for anything timing-sensitive, such as
+  input or network delay. The repo tools still default to SwiftShader.
+- LAN tests need the Worker running locally: `npx wrangler dev --port 8787 --ip 127.0.0.1` (in the
+  background), then `node tools/e2e-lan.mjs [--relay | --block-p2p]`. `--block-p2p` behaves like
+  school Wi-Fi: direct links fail and play goes through the website.
 - To play it in a real browser, open the built `index.html` directly. `src/dev.html` needs a static
   server (`npx http-server -p 8080 -c-1 .`), because ES modules don't load from `file://`.
 

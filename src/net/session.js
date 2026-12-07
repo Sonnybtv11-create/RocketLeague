@@ -13,11 +13,13 @@ import { interpolateFrames } from '../game/view.js';
 import { Vec3 } from '../sim/math.js';
 import { makeControls } from '../contracts.js';
 
-const MAX_QUEUE = 12;          // host-side input queue per joiner (ticks)
+const MAX_QUEUE = 12;          // host-side input queue per joiner (ticks): hard cap
+const BACKLOG_WINDOW = 60;     // ticks (0.5 s) over which the host watches each joiner's queue for unused backlog
+const BACKLOG_SPARE = 1;       // ticks of queue kept in reserve against network jitter
 const P2P_WAIT_MS = 4000;      // how long to try a direct connection before relaying through the website
-const RELAY_SNAP_MS = 30;       // relayed snapshots ~33 Hz (one room message for every relayed joiner); direct ones 60 Hz
-const RELAY_INPUT_MS = 30;     // relayed joiner inputs are batched (~33 Hz)
-const RENDER_DELAY = { p2p: 5, relay: 10 }; // joiner renders this many ticks behind the newest snapshot
+const RELAY_SNAP_MS = 20;      // relayed snapshots ~50 Hz (one room message for every relayed joiner); direct ones 60 Hz
+const RELAY_INPUT_MS = 15;     // relayed joiner inputs: about one message per rendered frame
+const RENDER_DELAY = { p2p: 5, relay: 6 }; // joiner renders this many ticks behind the newest snapshot
 const JOIN_TIMEOUT_MS = 15000;
 
 export const NET_PROTOCOL = 2;
@@ -98,11 +100,23 @@ export function createNetHost({ onChange, onLeave }) {
     s.status = 'joining'; // until their hello arrives
     changed();
   }
+  // The queue only needs enough inputs to ride out network jitter. After a burst (a Wi-Fi stall,
+  // a slow frame) it can settle several ticks deep and stay there, which delays that joiner's car
+  // for the rest of the match. Track the queue's low point over half a second: whatever was never
+  // needed is pure delay, so drop it one tick at a time. Only inputs whose buttons match the
+  // previous tick are dropped, so no jump / boost / powerslide press or release is ever lost.
+  function trimBacklog(s) {
+    const n = s.queue.length;
+    if (n < s.qMin) s.qMin = n;
+    if (++s.qN >= BACKLOG_WINDOW) { s.drain = Math.max(0, s.qMin - BACKLOG_SPARE); s.qMin = Infinity; s.qN = 0; }
+    const held = (s.last.jump ? 1 : 0) | (s.last.boost ? 2 : 0) | (s.last.handbrake ? 4 : 0);
+    if (s.drain > 0 && n >= 2 && s.queue[0][5] === held) { s.queue.shift(); s.drain--; }
+  }
   // a joiner entered our code
   async function onPeerJoin(rid) {
     if (slots.some((x) => x.rid === rid)) return;
     const s = { id: nextId++, rid, peer: null, link: null, mode: '', decided: false, status: 'connecting', team: autoTeam(), name: 'Player',
-      bodyId: 'vector', accent: '#e8e8e8', carId: -1, queue: [], last: makeControls(), timer: 0 };
+      bodyId: 'vector', accent: '#e8e8e8', carId: -1, queue: [], last: makeControls(), timer: 0, qMin: Infinity, qN: 0, drain: 0 };
     slots.push(s);
     changed();
     if (forceRelay()) { decide(s, 'relay'); return; }
@@ -194,12 +208,14 @@ export function createNetHost({ onChange, onLeave }) {
       let relayed = false;
       for (const s of conn) { if (s.mode === 'p2p') s.link.sendFast(buf); else relayed = true; }
       const now = performance.now();
-      if (relayed && room && now - lastRelayAt >= RELAY_SNAP_MS) { lastRelayAt = now; room.sendBin(buf); }
+      // a running clock (not "now"), so at 60 fps the average really is one every RELAY_SNAP_MS
+      if (relayed && room && now - lastRelayAt >= RELAY_SNAP_MS) { lastRelayAt = Math.max(lastRelayAt + RELAY_SNAP_MS, now - RELAY_SNAP_MS); room.sendBin(buf); }
     },
     // next control state for a joiner's car (one queued tick per physics tick; holds the last state if none arrived)
     takeControls(carId) {
       const s = slots.find((x) => x.carId === carId && x.status === 'connected');
       if (!s) return null;
+      trimBacklog(s);
       if (s.queue.length) unpackControls(s.queue.shift(), s.last);
       return { ...s.last };
     },
