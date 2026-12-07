@@ -51,6 +51,33 @@ node src/game/tests/run.mjs              # match / game tests (107, ~1 min)
   `git add` both files.
 - Only one session at a time should republish the playable artifact, or they overwrite each other.
 
+## Live site and deploying
+- Live site: https://turbo.turbopitch.workers.dev (Cloudflare Worker `turbo`, with LAN play).
+  The same push also deploys https://turbo-pitch.pages.dev (Cloudflare Pages: the game only, no
+  LAN play).
+- Repo: https://github.com/Sonnybtv11-create/RocketLeague. Its default branch is
+  `claude/rocket-league-html-game-yv8gr0`.
+- **Pushing to that branch is deploying.** Cloudflare builds it from GitHub on every push and the
+  site updates about 2 minutes later. No wrangler login is needed. So only push work that's done:
+  tests pass and `index.html` has been rebuilt. Work on other branches doesn't go live until it's
+  merged into that branch and pushed.
+- Push: `git push origin claude/rocket-league-html-game-yv8gr0`.
+- On the Mac, GitHub auth goes through the GitHub CLI in `~/.local/gh/bin` (on `PATH` via
+  `~/.zshrc`), which is set up as git's credential helper. There's no git user configured, so commit
+  with `git -c user.name=Claude -c user.email=noreply@anthropic.com commit ...`, as earlier commits
+  do.
+- If a push fails with an auth error, the login has expired. The app's terminal panel may not
+  accept typing, so run
+  `gh auth login --hostname github.com --git-protocol https --web --skip-ssh-key` in a background
+  Bash. Give the user the one-time code it prints and https://github.com/login/device, then run
+  `gh auth setup-git`.
+- Check a deploy:
+  1. Build status:
+     `gh api repos/Sonnybtv11-create/RocketLeague/commits/<sha>/check-runs --jq '.check_runs[] | {name, status, conclusion}'`
+     shows "Workers Builds: turbo" and "Cloudflare Pages".
+  2. The live page: `curl -s "https://turbo.turbopitch.workers.dev/?v=$RANDOM" | grep -c '<something new>'`.
+     The `?v=` part avoids cached copies.
+
 ## Checking your work (do this for anything visual)
 Chromium and Playwright are preinstalled in the cloud (on the Mac, see "Local machine" above). Headless rendering uses SwiftShader at about 5 fps, so
 the sim runs slower than real time.
