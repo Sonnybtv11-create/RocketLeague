@@ -94,6 +94,7 @@ the sim runs slower than real time.
   - `body=<id>`: dev override, no unlock needed
   - `cam=x,y,z,tx,ty,tz`: fixed camera in sim uu
   - `light=day|dusk|night` (or a preset id): dev override of the arena's lighting preset
+  - `grass=0|1`, `rs=0.5..1` (render scale): dev overrides of those graphics settings
   - hide the HUD for comparisons: `--eval="document.querySelector('#ui-root').style.display='none'"`
 - `node tools/chase.mjs --body=jeep --drive=circle --cam=0.55,0.5,-0.95 shots/c` takes close-ups
   from a camera fixed to the player's car, with scripted driving. It also prints the angles of the
@@ -110,7 +111,9 @@ the sim runs slower than real time.
 - Then *look* at the PNGs with the Read tool: crop or grid them with PIL to save space. `shots/` is
   gitignored.
 - Hooks: `window.__api` (`getInput()`, `startFreePlay()`), `window.__game` (`world`, `match`, `fps`)
-  and `window.__render`. `?cardebug=1` exposes `window.__carsDebug.models`, and
+  and `window.__render`. With `cam=` set, assigning `window.__cam = [x,y,z,tx,ty,tz]` moves the fixed
+  camera (scripted camera paths), and `window.__turf` holds the live turf uniforms for tuning.
+  `?cardebug=1` exposes `window.__carsDebug.models`, and
   `window.__audioStats()` reports audio activity.
 - Sim events are cleared at the start of each tick. To fake one (a demolition, say), emit it inside
   `world.step` (see chase.mjs), or audio and VFX never see it.
@@ -138,9 +141,16 @@ the sim runs slower than real time.
     or hangs his head if it lost.
   - `meshpack.js`: decoder for the Blender exports. `env/`: arena, goals, pads, stadium. `vfx/`,
     `post.js`.
+  - `env/turf.js`: the pitch turf. A procedural blade map (tufts of flat blades, 1 m tile, mirrored on
+    alternate mow stripes) drives both the flat floor (every level; the only turf on Low) and the 3D
+    grass: shell layers in a patch that follows the camera (Medium and up), plus virtual sub-layers
+    between shells. Both use one turf light model instead of the full PBR path. The shells end where
+    a blade would be about a pixel, so the patch radius scales with resolution. The turf mask (where
+    grass grows: not on lines, aprons or pads) comes from `env/textures.js`; colours come from the
+    preset's `turf` block.
   - `lighting/`: per-arena lighting. `presets.js` is data only (key light, fills, ambient,
     reflections, sky, backdrop, haze, floodlights, emissive scale, exposure, grade, bloom, optional
-    local lights); each arena names one (`ARENA_LIGHTING` in `environment.js`, today
+    local lights, optional turf look); each arena names one (`ARENA_LIGHTING` in `environment.js`, today
     `stadium_day`; `stadium_dusk` / `stadium_night` are test presets). `lighting.js` builds the
     lights, the camera-following shadow, the one env map per arena (captured from the arena itself)
     and the haze; `tonecurve.js` is the shared tone curve + grade (three.js CustomToneMapping: Low

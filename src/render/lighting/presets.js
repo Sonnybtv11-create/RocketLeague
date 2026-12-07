@@ -34,6 +34,14 @@
 //   bloom      { threshold (post-exposure linear), knee, strength }
 //   lights     optional local lights [{ type: 'point' | 'spot', pos: [x,y,z] uu, target: [x,y,z] (spot),
 //              color, intensity, distance (m), angle (deg, spot), penumbra, minQuality: 'low'|'medium'|'high'|'ultra' }]
+//   turf       optional pitch grass look (render/env/turf.js; missing keys use the day values):
+//              { root: [r,g,b] and tip: [r,g,b] (linear multipliers on the pitch paint at the blade roots
+//              and tips: they set the turf's colour under this light, e.g. less red under a warm sun),
+//              variation 0..1 (blade-to-blade brightness), wrap 0..1 (light wrapping round the blades),
+//              translucency (sun shining through the tips when looking towards it), mowSheen (mow
+//              stripe contrast), sheenColor (grazing-angle sky sheen tint), sheen (its strength),
+//              grazeLift 0..1 (tips seen side-on at a distance), normal (blade-normal strength),
+//              paintContrast (painted lines darker at the roots) }
 
 export const LIGHTING_PRESETS = {
   // Classic Rocket League daytime stadium: high warm sun, clear blue sky with soft cumulus, bright
@@ -65,6 +73,10 @@ export const LIGHTING_PRESETS = {
       shadows: [-0.012, -0.004, 0.018], highlights: [0.012, 0.006, -0.01], vignette: 0.22,
     },
     bloom: { threshold: 1.8, knee: 0.6, strength: 0.72 },
+    turf: {
+      root: [0.6, 0.22, 0.42], tip: [2.1, 1.75, 1.8], variation: 0.3, wrap: 0.4, translucency: 0.6,
+      mowSheen: 0.09, sheenColor: 0xe8f0d0, sheen: 0.5, grazeLift: 0.5, normal: 0.35, paintContrast: 0.35,
+    },
     lights: [],
   },
 
@@ -97,6 +109,8 @@ export const LIGHTING_PRESETS = {
       shadows: [0.006, -0.008, 0.03], highlights: [0.025, 0.008, -0.02], vignette: 0.26,
     },
     bloom: { threshold: 1.7, knee: 0.6, strength: 0.7 },
+    // the orange key and the warm shadow grade would turn the turf olive-brown: much less red
+    turf: { root: [0.3, 0.28, 0.46], tip: [1.35, 2.0, 1.9], translucency: 0.8, sheenColor: 0xf0e6d0 },
     lights: [],
   },
 
@@ -131,6 +145,8 @@ export const LIGHTING_PRESETS = {
       shadows: [-0.01, -0.002, 0.03], highlights: [0.008, 0.006, -0.004], vignette: 0.3,
     },
     bloom: { threshold: 1.5, knee: 0.6, strength: 0.75 },
+    // cool floodlights would turn the turf teal: warmer, yellower blades; no sun to shine through tips
+    turf: { root: [0.75, 0.24, 0.28], tip: [2.7, 1.95, 1.35], translucency: 0.3, sheenColor: 0xdfe8ff },
     lights: [
       // warm lamps on the four corner pylons, outside the glass (seen as bokeh-ish halos and a warm
       // spill on the corner ramps): only from High up, where the extra per-pixel light cost is fine

@@ -69,17 +69,17 @@ export function makeFieldTextures(renderer) {
   const toSim = () => g.setTransform(1 / PX, 0, 0, -1 / PX, W / 2, Hh / 2);
 
   // --- turf base: mowing stripes across the pitch (parallel to the goal lines) + team-half tint.
-  // The albedo difference is kept small: most of the stripe contrast comes from the floor shader's
-  // view-dependent sheen (blades mown towards / away from the camera), like real turf.
+  // This is the turf's base colour; the turf shader (env/turf.js) multiplies it by a dark-root to
+  // light-tip ramp per blade, so it sits above the colour seen on screen. The albedo difference
+  // between stripes is small: most of the stripe contrast comes from the view-dependent mowing sheen.
   g.setTransform(1, 0, 0, 1, 0, 0);
   toSim();
   for (let iy = -STRIPES / 2; iy < STRIPES / 2; iy++) {
     const light = (iy & 1) === 0;
     const team = iy < 0 ? 0 : 1;
-    // darker, slightly blue-green turf (bright, saturated green reads as cheap plastic); the floor
-    // shader adds the pale grazing-angle sheen that makes far turf read grey-green like Rocket League
-    let r = light ? 38 : 33, gg = light ? 78 : 69, b = light ? 38 : 34;
-    if (team === 0) { r -= 2; b += 4; } else { r += 4; b -= 2; }
+    // olive green, like Rocket League's turf (a pure, bright green reads as plastic)
+    let r = light ? 68 : 61, gg = light ? 86 : 77, b = light ? 62 : 56;
+    if (team === 0) { r -= 2; b += 3; } else { r += 3; b -= 2; }
     g.fillStyle = `rgb(${r},${gg},${b})`;
     g.fillRect(-X, iy * STRIPE_W, 2 * X, STRIPE_W);
   }
@@ -88,7 +88,7 @@ export function makeFieldTextures(renderer) {
   g.setTransform(1, 0, 0, 1, 0, 0);
   g.imageSmoothingEnabled = true;
   g.globalCompositeOperation = 'overlay';
-  for (const [mw, mh, alpha] of [[34, 42, 0.22], [150, 186, 0.1]]) {
+  for (const [mw, mh, alpha] of [[34, 42, 0.1], [150, 186, 0.05]]) {
     const m = canvas(mw, mh);
     const im = m.g.createImageData(mw, mh);
     for (let i = 0; i < mw * mh; i++) { const v = 128 + (R() - 0.5) * 120; im.data[i * 4] = im.data[i * 4 + 1] = im.data[i * 4 + 2] = v; im.data[i * 4 + 3] = 255; }
@@ -238,6 +238,36 @@ export function makeFieldTextures(renderer) {
     line(18, 'rgba(255,214,90,0.7)'); g.beginPath(); g.arc(p[0], p[1], 260, 0, Math.PI * 2); g.stroke();
   }
 
+  // --- turf mask (canvas, 16 uu / px): 1 where the pitch is turf, painted lines included (Rocket
+  // League paints its lines onto the grass), 0 on the hex aprons, the concrete midline, the centre
+  // platform and under the boost pad pedestals. The 3D grass grows only here, and tapers off over
+  // the mask's soft edge so it never ends in a wall of cut blades.
+  const MPX = 16, MW = W * PX / MPX, MH = Hh * PX / MPX;
+  const mk = canvas(MW, MH);
+  {
+    const m = mk.g;
+    m.setTransform(1 / MPX, 0, 0, -1 / MPX, MW / 2, MH / 2);
+    m.fillStyle = '#000'; m.fillRect(-X, -Y, 2 * X, 2 * Y);
+    m.fillStyle = '#fff'; m.fill(ringPath(RF + 70));
+    m.fillStyle = '#000';
+    const inner = RF + 70 + 820;
+    const apron = ringPath(RF + 70);
+    ringPath(inner + 10, apron);
+    for (const team of [0, 1]) {
+      const s = team === 0 ? -1 : 1;
+      m.save();
+      m.beginPath();
+      for (const sx of [-1, 1]) m.rect(sx > 0 ? 1350 : -X, s > 0 ? 1650 : -Y, X - 1350, Y - 1650);
+      m.clip();
+      m.fill(apron, 'evenodd');
+      m.restore();
+    }
+    m.fillRect(-X, -105, 2 * X, 210);
+    m.beginPath(); hexPts(655).forEach((p, i) => (i ? m.lineTo(p[0], p[1]) : m.moveTo(p[0], p[1]))); m.closePath(); m.fill();
+    for (const p of BOOST_PADS_SMALL) { m.beginPath(); m.arc(p[0], p[1], 92, 0, Math.PI * 2); m.fill(); }
+    for (const p of BOOST_PADS_BIG) { m.beginPath(); m.arc(p[0], p[1], 186, 0, Math.PI * 2); m.fill(); }
+  }
+
   // --- lighting bake: floodlit centre falling off gently towards the ends, and occlusion where the
   // pitch meets the walls (the ramps block part of the sky and the floodlights there)
   g.setTransform(1, 0, 0, 1, 0, 0);
@@ -296,30 +326,7 @@ export function makeFieldTextures(renderer) {
   strokeProfile(hg, hexPath(0, 0, 640, 0), 40, 50);
   strokeProfile(hg, ringPath(RF + 70), 40, 150);
   const bumpMap = heightTexture(hm.c, renderer, false);
-  return { map, bumpMap };
-}
-
-// Tileable grass detail (greyscale around 0.5), sampled at high frequency in the floor shader.
-export function makeGrassDetail(renderer) {
-  const N = 256;
-  const { c, g } = canvas(N, N);
-  const img = g.createImageData(N, N);
-  const R = rng(99);
-  const base = new Float32Array(N * N);
-  for (let i = 0; i < N * N; i++) base[i] = R();
-  // blades: short vertical-ish streaks
-  const val = new Float32Array(N * N);
-  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-    let v = 0;
-    for (let k = 0; k < 4; k++) v += base[((y + k) % N) * N + ((x + (k >> 1)) % N)];
-    val[y * N + x] = v / 4;
-  }
-  for (let i = 0; i < N * N; i++) {
-    const v = Math.round(255 * Math.max(0, Math.min(1, 0.5 + (val[i] - 0.5) * 1.6 + (base[i] - 0.5) * 0.35)));
-    img.data[i * 4] = img.data[i * 4 + 1] = img.data[i * 4 + 2] = v; img.data[i * 4 + 3] = 255;
-  }
-  g.putImageData(img, 0, 0);
-  return finish(new THREE.CanvasTexture(c), renderer, { srgb: false, repeat: true });
+  return { map, bumpMap, turfMask: mk.c };
 }
 
 // ------------------------------------------------------------------ lower wall

@@ -31,6 +31,8 @@ const profile = loadProfile();   // redeemed codes + unlocked items (game/profil
 // a skin chosen in the garage needs its unlock on this profile (e.g. after clearing site data)
 if (CAR_SKINS.some((b) => b.id === settings.game.carBody) && !hasItem(profile, 'car', settings.game.carBody)) settings.game.carBody = 'vector';
 if (params.get('q')) settings.graphics.quality = params.get('q');
+if (params.get('grass')) settings.graphics.grass = params.get('grass') !== '0';   // dev override
+if (params.get('rs')) settings.graphics.renderScale = Number(params.get('rs'));     // dev override
 
 // ---------------------------------------------------------------- renderer
 const canvas = document.getElementById('game-canvas');
@@ -105,7 +107,7 @@ const game = {
   lan: null,      // 'host' | 'client' while a LAN match is running
 };
 window.__game = game; // debug / automation hook
-window.__render = { renderer, scene, camera, ctx, post };
+window.__render = { renderer, scene, camera, ctx, post, env };
 
 const MENU_CAR_SHIFT = -40;   // uu; negative moves the car left on screen
 const MENU_CAM_ANGLE = -0.8;  // camera bearing relative to the car's heading (rad): nose towards screen-left
@@ -532,8 +534,8 @@ function frame(now) {
   }
   view.match = game.match ? game.match.getView() : null;
   view.hideNameplates = game.mode === 'menu' || game.paused || scoreboardOpen || !!(ui.isMenuOpen && ui.isMenuOpen()) || !!(view.match && view.match.state === 'ended');
-  if (params.has('cam')) {
-    const c = params.get('cam').split(',').map(Number);
+  if (params.has('cam') || window.__cam) {
+    const c = window.__cam || params.get('cam').split(',').map(Number);   // __cam: dev hook for scripted camera paths
     camOpts = { mode: 'fixed', fixed: { pos: { x: c[0], y: c[1], z: c[2] }, target: { x: c[3], y: c[4], z: c[5] } } };
   }
 
