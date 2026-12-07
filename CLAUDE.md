@@ -29,8 +29,30 @@ node src/game/tests/run.mjs              # match / game tests (107, ~1 min)
 - `src/dev.html` loads the unbundled modules (faster to iterate). The tools take `--final` to test
   the built `index.html`.
 
+### Local machine (macOS) vs cloud
+- In the cloud, Playwright lives in `/opt/node-tools` and Chromium in `/opt/pw-browsers`; the tools
+  fall back to those paths. On the Mac neither exists, so after `npm ci` run
+  `npm install --no-save playwright && npx playwright install chromium`. `npm ci` deletes
+  `node_modules`, so repeat the Playwright install after every `npm ci`.
+- On the Mac, Node is in `~/.local/node/bin` (added to `PATH` in `~/.zshrc`). If `node` isn't
+  found in a non-interactive shell, prefix commands with `export PATH="$HOME/.local/node/bin:$PATH";`.
+- npm warns that it skipped esbuild's install script. That's harmless: the build works without it.
+- PIL isn't installed on the Mac. Shrink screenshots with
+  `sips -Z 1000 shots/x.png --out <scratchpad>/x.png` before reading them.
+- To play it in a real browser, open the built `index.html` directly. `src/dev.html` needs a static
+  server (`npx http-server -p 8080 -c-1 .`), because ES modules don't load from `file://`.
+
+### Several sessions at once
+- Parallel sessions should each work in their own git worktree (under `.claude/worktrees/`, which
+  is gitignored) on a branch cut from `claude/rocket-league-html-game-yv8gr0`, so they don't
+  overwrite each other's files. Merge back into that branch when a piece is done.
+- `index.html` and `public/index.html` are generated, so they conflict on nearly every merge. Never
+  resolve those by hand: resolve the `src/` conflicts, rerun `node tools/assemble.mjs`, then
+  `git add` both files.
+- Only one session at a time should republish the playable artifact, or they overwrite each other.
+
 ## Checking your work (do this for anything visual)
-Chromium and Playwright are preinstalled. Headless rendering uses SwiftShader at about 5 fps, so
+Chromium and Playwright are preinstalled in the cloud (on the Mac, see "Local machine" above). Headless rendering uses SwiftShader at about 5 fps, so
 the sim runs slower than real time.
 - `node tools/shot.mjs "<query>" shots/x.png [--final] [--wait=ms] [--eval="js"]` takes a full
   screenshot. Useful queries:

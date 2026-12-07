@@ -7,3 +7,4 @@ node_modules/
 /.bl/
 __pycache__/
 *.blend1
+.DS_Store
