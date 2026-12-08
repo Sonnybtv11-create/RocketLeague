@@ -22,7 +22,7 @@
 #   goal_net    the goal's roof and back (net/grate)
 # Frames: Blender metres, z up, (bx, by, bz) = (sim x, -sim y, sim z) / 100; three.js gets
 # (bx, bz, -by) (meshpack blenderAxes). The orange goal is at Blender -y, the blue one at +y.
-import bpy, bmesh, math, sys, os
+import bpy, bmesh, math, sys, os, json
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
@@ -355,6 +355,40 @@ def split_parts(shell):
     return per
 
 
+def pitch_outline(shell, n=1440):
+    """The pitch's boundary (where the floor meets the ramps, and the goal lines) as one closed
+    polyline in sim uu [x0, y0, x1, y1, ...], counter-clockwise. The pitch is star-shaped about the
+    centre: along each of n rays, the farthest point with pitch underneath (bisection)."""
+    me = shell.data
+    tree = BVHTree.FromPolygons([v.co for v in me.vertices], [p.vertices[:] for p in me.polygons], epsilon=0.0)
+    mats = [p.material_index for p in me.polygons]
+    pi = PARTS.index('pitch')
+    def on_pitch(x, y):
+        hit = tree.ray_cast(Vector((x, y, 0.5)), Vector((0, 0, -1)), 1.0)
+        return hit[0] is not None and mats[hit[2]] == pi
+    pts = []
+    for k in range(n):
+        a = 2 * math.pi * k / n
+        c, s_ = math.cos(a), math.sin(a)
+        lo, hi = 0.0, 80.0
+        for _ in range(30):
+            m = (lo + hi) / 2
+            if on_pitch(c * m, s_ * m): lo = m
+            else: hi = m
+        # Blender (x, y) -> sim (x, -y): reverse the order to stay counter-clockwise in sim
+        pts.append(Vector((c * lo * 100, -s_ * lo * 100)))
+    pts.reverse()
+    # drop points on straight runs (within 1 uu of the chord)
+    out = [pts[0]]
+    for i in range(1, len(pts) - 1):
+        a, b, c = out[-1], pts[i], pts[i + 1]
+        d = (c - a); L = d.length
+        if L > 0 and abs((b - a).x * d.y - (b - a).y * d.x) / L < 1.0: continue
+        out.append(b)
+    out.append(pts[-1])
+    return [round(v, 1) for p in out for v in (p.x, p.y)]
+
+
 def export_shell(objs, path):
     """Write the standard parts as src/render/env/soccarShell.js (meshpack, blenderAxes)."""
     import meshpack
@@ -369,6 +403,8 @@ def export_shell(objs, path):
 // uv: pitch = field uv (x -4096..4096, y -5120..5120 uu -> 0..1); wall/glass = (metres along the wall
 // from the middle of the +x side wall, height + {UV_V0} m); goal parts = box-projected metres + 60.
 export const SHELL_Z_GLASS = {Z_GLASS};
+// the pitch's boundary (floor meets ramps; goal lines), sim uu [x0, y0, x1, y1, ...], counter-clockwise
+export const SHELL_PITCH_OUTLINE = {json.dumps(pitch_outline(objs[0]))};
 export const SHELL_UV_V0 = {UV_V0};
 ''', {'SOCCAR_SHELL': (hdr, blob)})
     return hdr

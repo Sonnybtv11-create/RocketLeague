@@ -1,29 +1,16 @@
-// Goals: the goal structure is modelled in Blender after the DFH Stadium goal (tools/blender/
+// Goals: the goal frame is modelled in Blender after the DFH Stadium goal (tools/blender/
 // arena_assets.py -> arenaAssets.js): a gunmetal rounded-rectangle ring with team LED lines, a back
 // ring and top rails, wings sloping down the back wall, lanterns on the top corners and slatted grate
-// walls with team light strips. Here: that model placed at both ends, plus the ramp end caps (exact
-// SDF surfaces from arenaMesh) and the team-lit goal floors.
+// walls with team light strips, placed at both ends. The goal interiors themselves (floor, sides,
+// net) are part of the Soccar shell (env/shell.js).
 import * as THREE from 'three';
 import { ARENA_PARAMS } from '../../sim/arena.js';
 import { TEAM_COLORS } from '../../contracts.js';
-import { makeGoalFloorTexture } from './textures.js';
-import { setColor, setEmis, vertexEmissive, merge, scaleUV } from './matUtil.js';
 import { decodeMesh } from '../meshpack.js';
 import { GOAL_META, GOAL_B64 } from './arenaAssets.js';
 
 const { Y, GW, GH, GD } = ARENA_PARAMS;
 const S = 0.01;
-
-// keep only position/normal/uv (+ index) so differently-built parts can be merged
-function clean(g) {
-  const out = new THREE.BufferGeometry();
-  if (!g.attributes.normal) g.computeVertexNormals();
-  out.setAttribute('position', g.attributes.position.clone());
-  out.setAttribute('normal', g.attributes.normal.clone());
-  out.setAttribute('uv', g.attributes.uv ? g.attributes.uv.clone() : new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
-  if (g.index) out.setIndex(g.index.clone());
-  return out;
-}
 
 export function createGoals(ctx) {
   const renderer = ctx.renderer;

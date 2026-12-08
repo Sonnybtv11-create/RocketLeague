@@ -139,7 +139,6 @@ export function createScenery(preset) {
   };
   ring(1500, 20, 150, 160, new THREE.Color(0x4d6378), new THREE.Color(0x7d8fa3), 0.55, true, 11);
   ring(1100, 0, 45, 120, new THREE.Color(0x2f4a2c), new THREE.Color(0x4a6a3a), 0.35, false, 23);
-  // (glass skyscrapers live in skyline.js)
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));

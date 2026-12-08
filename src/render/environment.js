@@ -1,15 +1,12 @@
 // OWNER: Arena & environment agent.
 // createEnvironment(ctx) -> { object3d, update(view, frameDt), setQuality(name), setGrass(on), dispose() }
 //
-// Builds the whole stadium: arena shell generated from the collision SDF
-// parameters (render/env/arenaMesh.js, verified by render/env/check-sdf.mjs),
-// procedural pitch, team-coloured lower walls with ad boards, hex-glass upper
-// walls/ceiling with glowing mullions, goals (glowing frames, nets, team-lit
-// interiors), two-tier stand bowl with an instanced animated crowd, roof with
-// floodlight banks, procedural sky + distant scenery, boost pads from
-// view.pads. All scene lighting (key light + shadow, fills, ambient, reflections,
-// haze, tone curve) comes from the arena's lighting preset through
-// render/lighting/lighting.js.
+// Builds the whole arena: the Soccar field shell (env/shell.js: Rocket League's real collision
+// surface as render geometry, the same for every map), the pitch turf with its markings (env/turf.js,
+// env/textures.js), the goal frames (env/goals.js), the DFH-style stadium modelled in Blender with a
+// baked lightmap, crowd and screen mounts (env/stadium.js), boost pads from view.pads, the sky and
+// distant scenery. All scene lighting (key light + shadow, fills, ambient, reflections, haze, tone
+// curve) comes from the arena's lighting preset through render/lighting/lighting.js.
 import * as THREE from 'three';
 import { QUALITY, TEAM_COLORS } from '../contracts.js';
 import { ARENA_PARAMS } from '../sim/arena.js';

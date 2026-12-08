@@ -92,13 +92,20 @@ The ball is the Blender model in `tools/blender/models/ball.blend`, converted by
 - **Lights:** the lenses glow cyan in midfield and blue or orange in each team's half. The whole ball
   lights up briefly when a car hits it.
 
-Arena props are modelled by a script, `tools/blender/arena_assets.py`: the goal structure, both
-boost pads, the floodlight rigs and the roof trusses. It saves them to
-`tools/blender/models/arena_assets.blend` and exports `src/render/env/arenaAssets.js`. Material names
-start with the game slot they map to (`paint`, `metal`, `dark`, `glow`, `light`). The wall ribs,
-the rim and the glass frame follow the arena's curved walls exactly, so they are built in code
-(`src/render/env/wallDetail.js`) from the same profile as the collision walls. All Blender scripts
-share `tools/blender/meshpack.py` for export.
+The arena is Rocket League's real Soccar field. Its collision mesh comes from
+[RLUtilities](https://github.com/samuelpmish/RLUtilities) (`assets/soccar/`, GPL-3.0, see
+`tools/arena/soccar/SOURCE.md`), assembled the way the game does it: the physics collides with it
+(`src/sim/soccarField.js`, sampled into a distance grid by `src/sim/arenaGrid.js`), and
+`tools/blender/soccar_shell.py` turns the same mesh into the visible shell (pitch, walls, glass, goal
+interiors) that every map builds on (`tools/blender/models/soccar_shell.blend`,
+`src/render/env/soccarShell.js`).
+
+The stadium round it is modelled by `tools/blender/arena_build.py`: stands, roof, floodlights, end
+podiums, flags, trees, display housings and the screen mounts, plus a lightmap baked in Cycles under
+the arena's sun and sky (`--bake`). It saves `tools/blender/models/arena_stadium.blend` and exports
+`src/render/env/stadiumMesh.js`. The goal frames and boost pads come from
+`tools/blender/arena_assets.py` (`src/render/env/arenaAssets.js`). Material names start with the game
+slot they map to. All Blender scripts share `tools/blender/meshpack.py` for export.
 
 Skins are extra cars on an existing hitbox, unlocked with **Profile › Redeem a code**. They then appear
 in the Garage (`REWARD_CODES` in `src/game/profile.js`, `CAR_SKINS` in `src/contracts.js`).
@@ -156,3 +163,10 @@ To rebuild after editing a model:
 
 `tools/blender/octane_build.py` is the earlier script-built body. To use it again, run it in place
 of the importer. `?procedural=1` in the URL shows the older code-built car and ball for comparison.
+
+## Third-party data
+
+- **Soccar collision mesh**: from [RLUtilities](https://github.com/samuelpmish/RLUtilities)
+  (`assets/soccar/*.bin`), licensed GPL-3.0. Kept unmodified in `tools/arena/soccar/` and packed into
+  `src/sim/soccarMesh.js`; the visible arena shell is derived from it. Details in
+  `tools/arena/soccar/SOURCE.md`.
