@@ -11,11 +11,31 @@
 //   * exponential aerial haze from a start distance (far stands lose contrast, near objects stay crisp)
 //   * the shared tone curve + preset grade (tonecurve.js)
 //   * optional local lights from the preset, enabled per quality level
+//   * runtime local-light slots for emitters such as the screens (addLocalLight below)
+//   * static stadium parts carry a baked lightmap (Blender Cycles; env/stadium.js) and are not lit
+//     by any real-time light
+//
+// Runtime local lights: lighting.addLocalLight(def) -> handle | null
+//   def      { type: 'point' | 'spot', position: [x, y, z] (render space, metres), color (hex or
+//            THREE.Color), intensity (candela, as THREE.PointLight), distance (m, 0 = no cut-off),
+//            angle (deg, spot), penumbra (0..1, spot), target: [x, y, z] (spot), priority (higher
+//            wins a slot when there are more lights than slots) }
+//   handle   { set({ position, color, intensity, target }), dispose() }
+// The engine keeps a FIXED number of point and spot light slots per quality level (LIGHT_SLOTS):
+// Low 0, Medium 0, High 2 point + 2 spot, Ultra 4 point + 4 spot. They cost nothing until the first
+// addLocalLight call; from then on all of the level's slots stay in the scene (unused ones at zero
+// intensity), so adding, moving or removing lights never recompiles a material (only a quality change
+// does). A light shows while it holds a slot; slots go to the highest priority, then the oldest.
+// createEnvironment publishes the function as ctx.addLocalLight, for modules built after it.
+// Slot lights reach real-time lit
+// surfaces (cars, ball, the Soccar shell walls, the turf's lit floor); the baked stadium ignores them
+// (bake a dim neutral glow into the lightmap instead).
 import * as THREE from 'three';
 import { installToneCurve } from './tonecurve.js';
 
 const S = 0.01;
 const QUALITY_RANK = { low: 0, medium: 1, high: 2, ultra: 3 };
+export const LIGHT_SLOTS = { low: { point: 0, spot: 0 }, medium: { point: 0, spot: 0 }, high: { point: 2, spot: 2 }, ultra: { point: 4, spot: 4 } };
 
 // Aerial haze. THREE.Fog's near/far are reinterpreted: haze starts at `near` metres and then follows
 // 1 - exp(-(d - near) / far), so `far` is the distance over which it reaches 63%. Unlike the stock
@@ -123,6 +143,61 @@ export function createLighting(ctx, preset, { root, arenaHalfX, arenaHalfZ }) {
     locals.push(l);
   }
 
+  // ------------------------------------------------------------ runtime local-light slots
+  // created once at the most any level uses (4 + 4) and parked dark: the light count never changes,
+  // so no shader recompiles; setQuality decides how many slots are live
+  const slots = { point: [], spot: [] };
+  for (let i = 0; i < LIGHT_SLOTS.ultra.point; i++) {
+    const l = new THREE.PointLight(0xffffff, 0, 0, 2); l.name = 'slot.point'; l.visible = false; group.add(l); slots.point.push(l);
+  }
+  for (let i = 0; i < LIGHT_SLOTS.ultra.spot; i++) {
+    const l = new THREE.SpotLight(0xffffff, 0, 0, Math.PI / 6, 0.4, 2); l.name = 'slot.spot'; l.visible = false;
+    group.add(l); group.add(l.target); slots.spot.push(l);
+  }
+  // three.js only counts visible lights when it builds shaders, so the slot count must not depend
+  // on how many lights are wanted: once any light was asked for, every slot of the level is visible
+  let slotCaps = LIGHT_SLOTS.high, serial = 0, slotsLive = false;
+  const wanted = new Set();
+  function assignSlots() {
+    for (const type of ['point', 'spot']) {
+      const list = [...wanted].filter((h) => h.def.type === type).sort((a, b) => (b.def.priority || 0) - (a.def.priority || 0) || a.serial - b.serial);
+      slots[type].forEach((l, i) => {
+        const live = slotsLive && i < slotCaps[type];
+        const h = live ? list[i] || null : null;
+        l.visible = live;
+        l.userData.owner = h;
+        if (h) apply(l, h.def); else l.intensity = 0;
+      });
+    }
+  }
+  function apply(l, d) {
+    if (d.position) l.position.set(d.position[0], d.position[1], d.position[2]);
+    if (d.color !== undefined) l.color.set(d.color);
+    l.intensity = d.intensity ?? 0;
+    l.distance = d.distance ?? 0;
+    if (l.isSpotLight) {
+      l.angle = THREE.MathUtils.degToRad(d.angle ?? 30);
+      l.penumbra = d.penumbra ?? 0.4;
+      if (d.target) l.target.position.set(d.target[0], d.target[1], d.target[2]);
+      l.target.updateMatrixWorld();
+    }
+  }
+  function addLocalLight(def) {
+    if (def.type !== 'point' && def.type !== 'spot') return null;
+    const h = {
+      def: { ...def }, serial: serial++,
+      set(patch) {
+        Object.assign(h.def, patch);
+        for (const l of slots[h.def.type]) if (l.userData.owner === h) apply(l, h.def);
+      },
+      dispose() { wanted.delete(h); assignSlots(); },
+    };
+    wanted.add(h);
+    slotsLive = true;
+    assignSlots();
+    return h;
+  }
+
   // ------------------------------------------------------------ haze + background
   const prev = { environment: scene.environment, fog: scene.fog, background: scene.background, envInt: scene.environmentIntensity, carEnv: scene.userData.carEnvScale };
   const fogColor = new THREE.Color(preset.fog.color);
@@ -199,6 +274,8 @@ export function createLighting(ctx, preset, { root, arenaHalfX, arenaHalfZ }) {
     if (rank !== qRank) {
       qRank = rank;
       for (const l of locals) l.visible = rank >= l.userData.minQuality;
+      slotCaps = LIGHT_SLOTS[name] || LIGHT_SLOTS.high;
+      assignSlots();
       const merge = rank < 2;
       fills.forEach((l, i) => { l.visible = !merge || i === 0; });
       if (fills[0]) fills[0].intensity = fills[0].userData.base + (merge ? extraFill * 0.75 : 0);
@@ -216,6 +293,7 @@ export function createLighting(ctx, preset, { root, arenaHalfX, arenaHalfZ }) {
       fitShadow(camera);
     },
     setQuality,
+    addLocalLight,
     // re-capture reflections (e.g. after the arena's look changed)
     refreshEnv() { const s = envSize || envWanted; envSize = 0; buildEnv(s); },
     dispose() {

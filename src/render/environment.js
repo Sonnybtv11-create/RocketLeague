@@ -76,6 +76,7 @@ export function createEnvironment(ctx) {
 
   // ------------------------------------------------------------ lighting (preset driven)
   const lighting = createLighting(ctx, preset, { root, arenaHalfX: X * S, arenaHalfZ: (Y + GD) * S });
+  ctx.addLocalLight = lighting.addLocalLight;   // real-time light slots for emitters (screens)
 
   // ------------------------------------------------------------ quality
   // Only touch what changed. The environment map is built lazily a couple of

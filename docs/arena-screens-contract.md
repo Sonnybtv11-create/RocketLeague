@@ -54,9 +54,24 @@ tell the other side.
 | Baked lighting for static geometry (it may bake a *neutral, dim* screen glow; never content colours) | Driving content from match state and events |
 | The fixed time of day and weather of that arena | Behaving the same in every arena (see `src/render/screens/MANUAL.md`) |
 
-## 4. Integration
+## 4. Light from the screens
 
-- The arena module exports `screenMounts`. `environment.js` passes them to
+The lighting engine (`src/render/lighting/lighting.js`) gives the screens system real-time light
+slots: `ctx.addLocalLight({ type: 'point' | 'spot', position, color, intensity,
+distance, angle, penumbra, target, priority })` returns `{ set(patch), dispose() }` (render space,
+metres; details in the file's header). There is a fixed number of slots per quality level (Low and
+Medium 0, High 2 point + 2 spot, Ultra 4 point + 4 spot; nothing is spent until the first call), so
+adding, moving or removing lights never recompiles materials. A light shows while it holds a slot
+(highest `priority` first); on Low and Medium `addLocalLight` still returns a handle that simply never
+gets a slot. Slot lights reach the real-time lit
+surfaces (cars, ball, the Soccar shell's walls, the pitch). The stadium itself is baked
+(`tools/blender/arena_build.py --bake`): its lightmap may hold a dim, neutral screen glow, never
+content colours.
+
+## 5. Integration
+
+- The arena module (`src/render/env/stadiumMesh.js`, re-exported by `env/stadium.js`) exports
+  `screenMounts`. `environment.js` passes them to
   `createScreens(ctx, mounts)` from `src/render/screens/`, which returns
   `{ update(dt, matchView, events), setQuality(name), dispose() }`.
 - Until the new arena lands, the screens system tests on temporary mounts placed in today's

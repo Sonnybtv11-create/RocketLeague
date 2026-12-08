@@ -8040,6 +8040,7 @@ function installToneCurve(renderer2, preset) {
 // src/render/lighting/lighting.js
 var S3 = 0.01;
 var QUALITY_RANK = { low: 0, medium: 1, high: 2, ultra: 3 };
+var LIGHT_SLOTS = { low: { point: 0, spot: 0 }, medium: { point: 0, spot: 0 }, high: { point: 2, spot: 2 }, ultra: { point: 4, spot: 4 } };
 THREE11.ShaderChunk.fog_fragment = /* glsl */
 `
 #ifdef USE_FOG
@@ -8136,6 +8137,68 @@ function createLighting(ctx2, preset, { root, arenaHalfX, arenaHalfZ }) {
     group.add(l);
     locals.push(l);
   }
+  const slots = { point: [], spot: [] };
+  for (let i = 0; i < LIGHT_SLOTS.ultra.point; i++) {
+    const l = new THREE11.PointLight(16777215, 0, 0, 2);
+    l.name = "slot.point";
+    l.visible = false;
+    group.add(l);
+    slots.point.push(l);
+  }
+  for (let i = 0; i < LIGHT_SLOTS.ultra.spot; i++) {
+    const l = new THREE11.SpotLight(16777215, 0, 0, Math.PI / 6, 0.4, 2);
+    l.name = "slot.spot";
+    l.visible = false;
+    group.add(l);
+    group.add(l.target);
+    slots.spot.push(l);
+  }
+  let slotCaps = LIGHT_SLOTS.high, serial = 0, slotsLive = false;
+  const wanted = /* @__PURE__ */ new Set();
+  function assignSlots() {
+    for (const type of ["point", "spot"]) {
+      const list = [...wanted].filter((h2) => h2.def.type === type).sort((a, b) => (b.def.priority || 0) - (a.def.priority || 0) || a.serial - b.serial);
+      slots[type].forEach((l, i) => {
+        const live = slotsLive && i < slotCaps[type];
+        const h2 = live ? list[i] || null : null;
+        l.visible = live;
+        l.userData.owner = h2;
+        if (h2) apply(l, h2.def);
+        else l.intensity = 0;
+      });
+    }
+  }
+  function apply(l, d) {
+    if (d.position) l.position.set(d.position[0], d.position[1], d.position[2]);
+    if (d.color !== void 0) l.color.set(d.color);
+    l.intensity = d.intensity ?? 0;
+    l.distance = d.distance ?? 0;
+    if (l.isSpotLight) {
+      l.angle = THREE11.MathUtils.degToRad(d.angle ?? 30);
+      l.penumbra = d.penumbra ?? 0.4;
+      if (d.target) l.target.position.set(d.target[0], d.target[1], d.target[2]);
+      l.target.updateMatrixWorld();
+    }
+  }
+  function addLocalLight(def) {
+    if (def.type !== "point" && def.type !== "spot") return null;
+    const h2 = {
+      def: { ...def },
+      serial: serial++,
+      set(patch) {
+        Object.assign(h2.def, patch);
+        for (const l of slots[h2.def.type]) if (l.userData.owner === h2) apply(l, h2.def);
+      },
+      dispose() {
+        wanted.delete(h2);
+        assignSlots();
+      }
+    };
+    wanted.add(h2);
+    slotsLive = true;
+    assignSlots();
+    return h2;
+  }
   const prev = { environment: scene2.environment, fog: scene2.fog, background: scene2.background, envInt: scene2.environmentIntensity, carEnv: scene2.userData.carEnvScale };
   const fogColor = new THREE11.Color(preset.fog.color);
   scene2.fog = new THREE11.Fog(fogColor, preset.fog.start, preset.fog.distance);
@@ -8212,6 +8275,8 @@ function createLighting(ctx2, preset, { root, arenaHalfX, arenaHalfZ }) {
     if (rank !== qRank) {
       qRank = rank;
       for (const l of locals) l.visible = rank >= l.userData.minQuality;
+      slotCaps = LIGHT_SLOTS[name] || LIGHT_SLOTS.high;
+      assignSlots();
       const merge = rank < 2;
       fills.forEach((l, i) => {
         l.visible = !merge || i === 0;
@@ -8229,6 +8294,7 @@ function createLighting(ctx2, preset, { root, arenaHalfX, arenaHalfZ }) {
       fitShadow(camera2);
     },
     setQuality,
+    addLocalLight,
     // re-capture reflections (e.g. after the arena's look changed)
     refreshEnv() {
       const s2 = envSize || envWanted;
@@ -8296,6 +8362,7 @@ function createEnvironment(ctx2) {
   track(scenery.material);
   root.add(scenery);
   const lighting = createLighting(ctx2, preset, { root, arenaHalfX: X4 * S4, arenaHalfZ: (Y5 + GD3) * S4 });
+  ctx2.addLocalLight = lighting.addLocalLight;
   let curDetail = -1;
   function setQuality(name) {
     const q = QUALITY[name] || QUALITY.high;
