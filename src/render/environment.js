@@ -25,6 +25,9 @@ import { buildWallDetail } from './env/wallDetail.js';
 import { createSkyline } from './env/skyline.js';
 import { resolvePreset } from './lighting/presets.js';
 import { createLighting, presetDir } from './lighting/lighting.js';
+import { createScreens } from './screens/screens.js';
+// TEMPORARY until the new arena exports its own screenMounts (docs/arena-screens-contract.md §4)
+import { tempStadiumMounts, tempStadiumHousings } from './screens/tempStadiumMounts.js';
 
 const S = 0.01;
 const { X, Y, H, GW, GD } = ARENA_PARAMS;
@@ -145,6 +148,13 @@ export function createEnvironment(ctx) {
   const pads = createPads(ctx);
   root.add(pads.object3d);
 
+  // ------------------------------------------------------------ LED screens (render/screens/MANUAL.md)
+  const screens = createScreens(ctx, tempStadiumMounts());
+  root.add(screens.object3d);
+  const screenHousings = tempStadiumHousings();   // TEMPORARY (the new arena models its own)
+  track(screenHousings.geometry); track(screenHousings.material);
+  root.add(screenHousings);
+
   // ------------------------------------------------------------ sky + scenery
   const s = preset.sky;
   const discDir = s.discAzimuth !== undefined ? presetDir(s.discAzimuth, s.discElevation) : presetDir(preset.key.azimuth, preset.key.elevation);
@@ -166,6 +176,7 @@ export function createEnvironment(ctx) {
     const q = QUALITY[name] || QUALITY.high;
     lighting.setQuality(name, q);
     turf.setQuality(name);
+    screens.setQuality(name);
     stadium.setCrowd(q.crowd ?? 1);
     const detailLvl = name === 'low' ? 0 : (name === 'medium' ? 1 : 2);
     if (detailLvl !== curDetail) {
@@ -186,11 +197,12 @@ export function createEnvironment(ctx) {
   return {
     object3d: root,
     lighting,
-    update(view, dt) {
+    update(view, dt, events) {
       dt = Math.min(dt || 0, 0.1);
       time += dt;
       sky.material.uniforms.uTime.value = time;
       if (view) pads.update(view, dt);
+      screens.update(dt, view ? view.match : null, events);
       stadium.update(view, dt, ctx.camera);
       lighting.update(ctx.camera);
       turf.update(ctx.camera);
@@ -198,7 +210,7 @@ export function createEnvironment(ctx) {
     setQuality,
     setGrass,
     dispose() {
-      pads.dispose(); goals.dispose(); stadium.dispose(); skyline.dispose();
+      pads.dispose(); goals.dispose(); stadium.dispose(); skyline.dispose(); screens.dispose();
       for (const d of disposables) d.dispose && d.dispose();
       turf.dispose();
       lighting.dispose();
