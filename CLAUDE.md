@@ -125,6 +125,16 @@ the sim runs slower than real time.
 ## Map
 - `src/sim/`: RocketSim-accurate physics (Z-up, uu = cm). Owned by the lead: don't change its
   behaviour casually; the self-tests guard it.
+  The arena collides with Rocket League's real Soccar collision mesh (`sim/soccarField.js`, from
+  RLUtilities, GPL-3.0: `tools/arena/soccar/SOURCE.md`), sampled into a distance grid
+  (`sim/arenaGrid.js`).
+- **Every map uses the Soccar field shell.** `tools/blender/soccar_shell.py` turns that collision
+  mesh into clean render geometry (`tools/blender/models/soccar_shell.blend`,
+  `src/render/env/soccarShell.js`; standard parts pitch / wall / glass / goal_floor / goal_side /
+  goal_net). A new map imports it (`import soccar_shell as SS; SS.build_shell()` in its Blender
+  script, `createShell(ctx, preset, style)` from `render/env/shell.js` at runtime) and builds its
+  stadium around it. Change a map's look through the shell style, never the shell's shape, so
+  every map keeps the real dimensions and what you see is what the cars hit.
 - `src/game/`: match flow (`match.js`: states countdown/playing/goal/replay/ended, `lastGoal`,
   `winner`), the replay buffer, `view.js` (the per-frame CarView/MatchView), settings,
   `profile.js` (reward codes like `JEEP` / `KART` unlock garage cars), `modifiers.js` (match
