@@ -25,32 +25,12 @@ function clean(g) {
   return out;
 }
 
-export function createGoals(ctx, geos) {
+export function createGoals(ctx) {
   const renderer = ctx.renderer;
   const group = new THREE.Group();
   group.name = 'goals';
   const disposables = [];
   const track = (o) => { disposables.push(o); return o; };
-
-  const frameParts = [], floorParts = [];
-  for (const team of [0, 1]) {
-    const tc = TEAM_COLORS[team];
-    const glow = new THREE.Color(tc.glow), light = new THREE.Color(tc.light);
-
-    // ramp end caps at the posts (exact SDF surface)
-    frameParts.push(setEmis(setColor(clean(geos.caps[team]), new THREE.Color(0x2a2d33)), glow, 0.05));
-
-    // goal floor (team-lit hex floor)
-    const fl = clean(geos.goalFloor[team]);
-    scaleUV(fl, (2 * GW) / 380, (GD - Y) / 380);
-    floorParts.push(setEmis(setColor(fl, light.clone().lerp(new THREE.Color(0xffffff), 0.3).multiplyScalar(team ? 0.6 : 1)), glow, team ? 0.4 : 0.9));
-  }
-
-  // --- ramp end caps (lit, per-vertex emissive)
-  const frameMat = track(vertexEmissive(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.35, metalness: 0.2, side: THREE.DoubleSide }), 'frame'));
-  const frames = new THREE.Mesh(track(merge(frameParts)), frameMat);
-  frames.castShadow = true; frames.name = 'goalCaps';
-  group.add(frames);
 
   // --- modelled goal structure, one per end (the model's +y runs into the goal: the blue goal uses
   // it as decoded, the orange one turned round)
@@ -80,12 +60,6 @@ export function createGoals(ctx, geos) {
     model.position.z = (team ? 1 : -1) * Y * S;
     group.add(model);
   }
-  // --- floors
-  const ft = makeGoalFloorTexture(renderer); track(ft.map); track(ft.bumpMap);
-  const floorMat = track(vertexEmissive(new THREE.MeshStandardMaterial({ map: ft.map, emissiveMap: ft.map, bumpMap: ft.bumpMap, bumpScale: 2, vertexColors: true, roughness: 0.5, metalness: 0.35 }), 'goalFloor'));
-  const floors = new THREE.Mesh(track(merge(floorParts)), floorMat);
-  floors.receiveShadow = true; floors.name = 'goalFloors';
-  group.add(floors);
   return {
     object3d: group,
     dispose() { for (const d of disposables) d.dispose && d.dispose(); },
