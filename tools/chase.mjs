@@ -3,7 +3,8 @@
 // Usage:
 //   node tools/chase.mjs [options] [out_prefix]
 //     --body=jeep|kart|...      car body (dev override, no unlock needed)          default jeep
-//     --drive=idle|circle|brake|jump   scripted input                              default idle
+//     --drive=idle|circle|brake|jump|wall   scripted input (wall: from beside the orange goal
+//                                straight up its back wall, boosting)              default idle
 //     --cam=fwd,up,right         camera offset in car model space, metres           default 0.55,0.5,-0.95
 //                                (car is ~1.2 m long; negative right = driver's/left side)
 //     --frames=6 --first=4000 --step=1300   screenshots: count, ms before the first, ms between
@@ -59,6 +60,10 @@ await page.evaluate(([body, drive, cam, match]) => {
     if (drive === 'circle') { c.throttle = 1; c.steer = Math.sin(n / 90) * 0.8; c.boost = (n % 400) < 120; }
     else if (drive === 'brake') { c.throttle = (n % 360) < 240 ? 1 : -1; c.steer = 0; c.boost = (n % 360) < 150; }
     else if (drive === 'jump') { c.throttle = 1; c.steer = 0.3; c.jump = (n % 300) < 10; }
+    else if (drive === 'wall') {
+      if (n === 1) __game.world.cars[0].setSpawn(-1900, 2600, 17, Math.PI / 2, 100);
+      c.throttle = 1; c.steer = 0; c.boost = true;
+    }
     return c;
   };
   document.querySelector('#ui-root').style.display = 'none';

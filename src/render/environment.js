@@ -69,6 +69,7 @@ export function createEnvironment(ctx) {
   // on the stadium's own mounts (docs/arena-screens-contract.md); the stadium models their housings
   const screens = createScreens(ctx, stadium.screenMounts);
   root.add(screens.object3d);
+  stadium.setScreenLights(() => screens.lights);   // the baked stands take the screens' light too
 
   // ------------------------------------------------------------ sky + scenery
   const s = preset.sky;

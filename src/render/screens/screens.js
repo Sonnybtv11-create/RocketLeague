@@ -1,6 +1,6 @@
 // In-arena screens: LED video boards (jumbo), ribbons, pitch-side boards and towers.
 //
-//   createScreens(ctx, mounts) -> { object3d, update(dt, matchView, events), setQuality(name), dispose() }
+//   createScreens(ctx, mounts) -> { object3d, update(dt, matchView, events), setQuality(name), lights, dispose() }
 //
 // mounts come from the arena module (docs/arena-screens-contract.md §1). Every arena's screens behave
 // the same way: the rules are in MANUAL.md next to this file.
@@ -241,6 +241,8 @@ export function createScreens(ctx, mounts = []) {
     object3d: root,
     update,
     setQuality,
+    // the lights the screens give off now (the arena evaluates them on its baked parts)
+    get lights() { return emission.lights; },
     dispose() {
       emission.dispose();
       for (const s of surfaces) { s.raw.dispose(); if (s.rt) s.rt.dispose(); s.mat.dispose(); s.geo.dispose(); }

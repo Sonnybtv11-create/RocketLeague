@@ -7624,6 +7624,55 @@ var screenMounts = [
 ];
 
 // src/render/env/stadium.js
+var SCREEN_PTS = 4;
+var SCREEN_HEMIS = 2;
+var SCREEN_GAIN = 0.4;
+var SCREEN_GLSL = (
+  /* glsl */
+  `
+uniform vec3 uScrPos[${SCREEN_PTS}];
+uniform vec3 uScrCol[${SCREEN_PTS}];
+uniform vec3 uScrHemi[${SCREEN_HEMIS * 3}];   // per light: direction, sky colour, ground colour
+vec3 screenIrradiance(vec3 p, vec3 n) {
+  vec3 e = vec3(0.0);
+  for (int i = 0; i < ${SCREEN_PTS}; i++) {
+    vec3 d = uScrPos[i] - p;
+    float d2 = max(dot(d, d), 1.0);
+    e += uScrCol[i] * max(dot(n, d * inversesqrt(d2)), 0.0) / d2;
+  }
+  for (int i = 0; i < ${SCREEN_HEMIS}; i++) e += mix(uScrHemi[i * 3 + 2], uScrHemi[i * 3 + 1], 0.5 * dot(n, uScrHemi[i * 3]) + 0.5);
+  return e;
+}`
+);
+function makeScreenUniforms() {
+  return {
+    uScrPos: { value: Array.from({ length: SCREEN_PTS }, () => new THREE9.Vector3()) },
+    uScrCol: { value: Array.from({ length: SCREEN_PTS }, () => new THREE9.Vector3()) },
+    uScrHemi: { value: Array.from({ length: SCREEN_HEMIS * 3 }, () => new THREE9.Vector3()) }
+  };
+}
+var _wp = new THREE9.Vector3();
+function syncScreenUniforms(u, lights) {
+  let ip = 0, ih = 0;
+  for (const l of lights) {
+    if (l.isPointLight && ip < SCREEN_PTS) {
+      l.getWorldPosition(_wp);
+      u.uScrPos.value[ip].copy(_wp);
+      u.uScrCol.value[ip++].set(l.color.r, l.color.g, l.color.b).multiplyScalar(l.intensity * SCREEN_GAIN);
+    } else if (l.isHemisphereLight && ih < SCREEN_HEMIS) {
+      const k = l.intensity * SCREEN_GAIN;
+      u.uScrHemi.value[ih * 3].copy(l.position).normalize();
+      u.uScrHemi.value[ih * 3 + 1].set(l.color.r, l.color.g, l.color.b).multiplyScalar(k);
+      u.uScrHemi.value[ih * 3 + 2].set(l.groundColor.r, l.groundColor.g, l.groundColor.b).multiplyScalar(k);
+      ih++;
+    }
+  }
+  for (; ip < SCREEN_PTS; ip++) u.uScrCol.value[ip].set(0, 0, 0);
+  for (; ih < SCREEN_HEMIS; ih++) {
+    u.uScrHemi.value[ih * 3 + 1].set(0, 0, 0);
+    u.uScrHemi.value[ih * 3 + 2].set(0, 0, 0);
+  }
+}
 var CROWD_VERT = (
   /* glsl */
   `
@@ -7634,6 +7683,9 @@ attribute vec2 iLight;          // baked: sun visibility, sky visibility
 uniform float uTime;
 uniform float uExcite;
 uniform vec3 uSun, uSky, uSunDir;
+#ifdef SCREEN_LIGHT
+${SCREEN_GLSL}
+#endif
 varying vec2 vL;
 varying vec3 vCol;
 varying vec4 vRnd;
@@ -7657,6 +7709,9 @@ void main() {
   vec2 face = normalize(-iPos.xz + vec2(1e-4));
   float front = 0.35 + 0.65 * max(0.0, dot(face, normalize(uSunDir.xz)));
   vLight = uSun * iLight.x * front * max(0.0, uSunDir.y) + uSky * (0.25 + 0.75 * iLight.y);
+  #ifdef SCREEN_LIGHT
+  vLight += screenIrradiance(iPos + vec3(0.0, 0.8, 0.0), vec3(face.x, 0.0, face.y)) * (0.4 + 0.6 * iLight.y) * 0.3183099;
+  #endif
   vec4 mvPosition = modelViewMatrix * vec4(p, 1.0);
   gl_Position = projectionMatrix * mvPosition;
   #include <fog_vertex>
@@ -7703,7 +7758,7 @@ void main() {
   #include <colorspace_fragment>
 }`
 );
-function buildCrowd(preset) {
+function buildCrowd(preset, screenU) {
   const R = rng(2024);
   const n = CROWD_META.n, q = CROWD_META.q;
   const bin = Uint8Array.from(atob(CROWD_B64), (c) => c.charCodeAt(0)).buffer;
@@ -7775,6 +7830,7 @@ function buildCrowd(preset) {
     fog: true,
     alphaToCoverage: true
   });
+  Object.assign(mat.uniforms, screenU);
   const mesh = new THREE9.Mesh(g, mat);
   mesh.frustumCulled = false;
   mesh.renderOrder = -1;
@@ -7826,12 +7882,29 @@ function createStadium(ctx2) {
   }
   const baked = (o) => track(lightMap ? new THREE9.MeshBasicMaterial({ vertexColors: true, lightMap, lightMapIntensity: LIGHTMAP_MAX * Math.PI, ...o }) : new THREE9.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, ...o }));
   const std = (o) => track(new THREE9.MeshStandardMaterial({ vertexColors: true, ...o }));
+  const screenU = makeScreenUniforms();
+  let screenLights = null;
+  const screenLit = (m) => {
+    if (!m.isMeshBasicMaterial) return m;
+    m.onBeforeCompile = (sh) => {
+      Object.assign(sh.uniforms, screenU);
+      sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\n#ifdef SCREEN_LIGHT\nvarying vec3 vScrW;\n#endif").replace("#include <fog_vertex>", "#include <fog_vertex>\n#ifdef SCREEN_LIGHT\nvScrW = (modelMatrix * vec4(transformed, 1.0)).xyz;\n#endif");
+      sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\n#ifdef SCREEN_LIGHT\nvarying vec3 vScrW;\n" + SCREEN_GLSL + "\n#endif").replace("#include <aomap_fragment>", `#ifdef SCREEN_LIGHT
+          vec3 scrN = normalize(cross(dFdx(vScrW), dFdy(vScrW)));
+          if (dot(scrN, cameraPosition - vScrW) < 0.0) scrN = -scrN;   // face the viewer (double-sided roof)
+          reflectedLight.indirectDiffuse += screenIrradiance(vScrW, scrN) * RECIPROCAL_PI;
+          #endif
+          #include <aomap_fragment>`);
+    };
+    m.customProgramCacheKey = () => "tp-baked-scr";
+    return m;
+  };
   const mats = {
-    concrete: baked({}),
-    seat: baked({}),
-    roof: baked({ side: THREE9.DoubleSide }),
-    dark: baked({}),
-    steel: baked({}),
+    concrete: screenLit(baked({})),
+    seat: screenLit(baked({})),
+    roof: screenLit(baked({ side: THREE9.DoubleSide })),
+    dark: screenLit(baked({})),
+    steel: screenLit(baked({})),
     steel_rt: std({ roughness: 0.4, metalness: 0.6 }),
     dark_rt: std({ roughness: 0.45, metalness: 0.4 }),
     tree: track(new THREE9.MeshLambertMaterial({ vertexColors: true })),
@@ -7879,7 +7952,17 @@ function createStadium(ctx2) {
   glows.name = "floodlightGlow";
   glows.frustumCulled = false;
   group.add(glows);
-  const crowd = buildCrowd(L);
+  const crowd = buildCrowd(L, screenU);
+  const screenMats = [...["concrete", "seat", "roof", "dark", "steel"].map((k) => mats[k]).filter((m) => m.isMeshBasicMaterial), crowd.material];
+  function setScreenLightDefine(on) {
+    for (const m of screenMats) {
+      if (!!m.defines?.SCREEN_LIGHT === on) continue;
+      m.defines = m.defines || {};
+      if (on) m.defines.SCREEN_LIGHT = "";
+      else delete m.defines.SCREEN_LIGHT;
+      m.needsUpdate = true;
+    }
+  }
   track(crowd.geometry);
   track(crowd.material);
   group.add(crowd);
@@ -7899,6 +7982,11 @@ function createStadium(ctx2) {
       const h2 = renderer2.domElement.height;
       const fov = camera2 ? camera2.fov : 70;
       glowMat.uniforms.uScale.value = h2 / (2 * Math.tan(THREE9.MathUtils.degToRad(fov) / 2)) * haloSize;
+      if (screenLights) syncScreenUniforms(screenU, screenLights());
+    },
+    // fn() -> the screens' current lights (screens.lights); evaluated on the baked parts from Medium up
+    setScreenLights(fn) {
+      screenLights = fn;
     },
     setCrowd(q) {
       crowd.geometry.instanceCount = Math.round(crowd.geometry.userData.total * q);
@@ -7906,6 +7994,7 @@ function createStadium(ctx2) {
     },
     setDetail(level) {
       glows.visible = level > 0;
+      setScreenLightDefine(level > 0);
       if (meshes.flag) meshes.flag.visible = level > 0;
     },
     dispose() {
@@ -10533,6 +10622,10 @@ function createScreens(ctx2, mounts = []) {
     object3d: root,
     update,
     setQuality,
+    // the lights the screens give off now (the arena evaluates them on its baked parts)
+    get lights() {
+      return emission.lights;
+    },
     dispose() {
       emission.dispose();
       for (const s2 of surfaces) {
@@ -10599,6 +10692,7 @@ function createEnvironment(ctx2) {
   root.add(pads.object3d);
   const screens = createScreens(ctx2, stadium.screenMounts);
   root.add(screens.object3d);
+  stadium.setScreenLights(() => screens.lights);
   const s2 = preset.sky;
   const discDir = s2.discAzimuth !== void 0 ? presetDir(s2.discAzimuth, s2.discElevation) : presetDir(preset.key.azimuth, preset.key.elevation);
   const sky = createSky(preset, discDir, 1800);
@@ -13192,7 +13286,7 @@ var _qs = new THREE25.Quaternion();
 var _qf = new THREE25.Quaternion();
 var _p2 = new THREE25.Vector3();
 var _s2 = new THREE25.Vector3();
-var _wp = new THREE25.Vector3();
+var _wp2 = new THREE25.Vector3();
 var AX_Y = new THREE25.Vector3(0, 1, 0);
 var AX_Z = new THREE25.Vector3(0, 0, 1);
 var Q_FLIP = new THREE25.Quaternion().setFromAxisAngle(AX_Y, Math.PI);
@@ -13333,8 +13427,8 @@ function createCarModel(ctx2, opts) {
       if (plate) {
         const on = vis && !(view && view.hideNameplates) && !!(ctx2.settings && ctx2.settings.graphics && ctx2.settings.graphics.nameplates !== false);
         if (on) {
-          _wp.set(cv.pos.x / 100, cv.pos.z / 100, cv.pos.y / 100);
-          plate.update(_wp, cv.boost, ctx2.camera, true, view);
+          _wp2.set(cv.pos.x / 100, cv.pos.z / 100, cv.pos.y / 100);
+          plate.update(_wp2, cv.boost, ctx2.camera, true, view);
         } else plate.update(null, 0, null, false, view);
       }
       if (!vis) {

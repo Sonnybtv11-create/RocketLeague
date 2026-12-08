@@ -4,7 +4,8 @@
 // stand front, display housings for the screens system (screenMounts), and the crowd: one person
 // per seat, lit by the sun / sky visibility baked per seat in Blender, cheering on goals.
 //
-// createStadium(ctx) -> { object3d, screenMounts, update(view, dt, camera), setCrowd(q), setDetail(level), dispose() }
+// createStadium(ctx) -> { object3d, screenMounts, update(view, dt, camera), setCrowd(q), setDetail(level),
+//                        setScreenLights(fn), dispose() }
 // Static parts use the baked lightmap when stadiumMaps.js has one (tools/blender/arena_build.py --bake).
 import * as THREE from 'three';
 import { decodeMesh } from '../meshpack.js';
@@ -16,6 +17,56 @@ import { STADIUM_META, STADIUM_B64, CROWD_META, CROWD_B64, FLOODLIGHTS, LIGHTMAP
 export const BOWL = { A: 8060, B: 10010, R: 5560 };
 export { screenMounts };
 
+// ------------------------------------------------------------------ screen light on baked parts
+// The stadium is baked, so the screens' real-time lights (render/screens/emission.js: point lights
+// behind the jumbos, hemisphere lights for the ribbon ring) would not reach it. setScreenLights hands
+// those lights to this module, which evaluates them in the baked materials and the crowd with the
+// same maths as three.js (inverse-square point lights, hemisphere mix), from Medium up (SCREEN_LIGHT).
+const SCREEN_PTS = 4, SCREEN_HEMIS = 2;
+// the stands are rough concrete and seats under a bright sky: they take less of the screens' light
+// than the glossy cars and turf the screens' lights were tuned on (a goal tints them, never floods)
+const SCREEN_GAIN = 0.4;
+const SCREEN_GLSL = /* glsl */`
+uniform vec3 uScrPos[${SCREEN_PTS}];
+uniform vec3 uScrCol[${SCREEN_PTS}];
+uniform vec3 uScrHemi[${SCREEN_HEMIS * 3}];   // per light: direction, sky colour, ground colour
+vec3 screenIrradiance(vec3 p, vec3 n) {
+  vec3 e = vec3(0.0);
+  for (int i = 0; i < ${SCREEN_PTS}; i++) {
+    vec3 d = uScrPos[i] - p;
+    float d2 = max(dot(d, d), 1.0);
+    e += uScrCol[i] * max(dot(n, d * inversesqrt(d2)), 0.0) / d2;
+  }
+  for (int i = 0; i < ${SCREEN_HEMIS}; i++) e += mix(uScrHemi[i * 3 + 2], uScrHemi[i * 3 + 1], 0.5 * dot(n, uScrHemi[i * 3]) + 0.5);
+  return e;
+}`;
+function makeScreenUniforms() {
+  return {
+    uScrPos: { value: Array.from({ length: SCREEN_PTS }, () => new THREE.Vector3()) },
+    uScrCol: { value: Array.from({ length: SCREEN_PTS }, () => new THREE.Vector3()) },
+    uScrHemi: { value: Array.from({ length: SCREEN_HEMIS * 3 }, () => new THREE.Vector3()) },
+  };
+}
+const _wp = new THREE.Vector3();
+function syncScreenUniforms(u, lights) {
+  let ip = 0, ih = 0;
+  for (const l of lights) {
+    if (l.isPointLight && ip < SCREEN_PTS) {
+      l.getWorldPosition(_wp);
+      u.uScrPos.value[ip].copy(_wp);
+      u.uScrCol.value[ip++].set(l.color.r, l.color.g, l.color.b).multiplyScalar(l.intensity * SCREEN_GAIN);
+    } else if (l.isHemisphereLight && ih < SCREEN_HEMIS) {
+      const k = l.intensity * SCREEN_GAIN;
+      u.uScrHemi.value[ih * 3].copy(l.position).normalize();
+      u.uScrHemi.value[ih * 3 + 1].set(l.color.r, l.color.g, l.color.b).multiplyScalar(k);
+      u.uScrHemi.value[ih * 3 + 2].set(l.groundColor.r, l.groundColor.g, l.groundColor.b).multiplyScalar(k);
+      ih++;
+    }
+  }
+  for (; ip < SCREEN_PTS; ip++) u.uScrCol.value[ip].set(0, 0, 0);
+  for (; ih < SCREEN_HEMIS; ih++) { u.uScrHemi.value[ih * 3 + 1].set(0, 0, 0); u.uScrHemi.value[ih * 3 + 2].set(0, 0, 0); }
+}
+
 // ------------------------------------------------------------------ crowd
 const CROWD_VERT = /* glsl */`
 attribute vec3 iPos;
@@ -25,6 +76,9 @@ attribute vec2 iLight;          // baked: sun visibility, sky visibility
 uniform float uTime;
 uniform float uExcite;
 uniform vec3 uSun, uSky, uSunDir;
+#ifdef SCREEN_LIGHT
+${SCREEN_GLSL}
+#endif
 varying vec2 vL;
 varying vec3 vCol;
 varying vec4 vRnd;
@@ -48,6 +102,9 @@ void main() {
   vec2 face = normalize(-iPos.xz + vec2(1e-4));
   float front = 0.35 + 0.65 * max(0.0, dot(face, normalize(uSunDir.xz)));
   vLight = uSun * iLight.x * front * max(0.0, uSunDir.y) + uSky * (0.25 + 0.75 * iLight.y);
+  #ifdef SCREEN_LIGHT
+  vLight += screenIrradiance(iPos + vec3(0.0, 0.8, 0.0), vec3(face.x, 0.0, face.y)) * (0.4 + 0.6 * iLight.y) * 0.3183099;
+  #endif
   vec4 mvPosition = modelViewMatrix * vec4(p, 1.0);
   gl_Position = projectionMatrix * mvPosition;
   #include <fog_vertex>
@@ -91,7 +148,7 @@ void main() {
   #include <colorspace_fragment>
 }`;
 
-function buildCrowd(preset) {
+function buildCrowd(preset, screenU) {
   const R = rng(2024);
   const n = CROWD_META.n, q = CROWD_META.q;
   const bin = Uint8Array.from(atob(CROWD_B64), (c) => c.charCodeAt(0)).buffer;
@@ -147,6 +204,7 @@ function buildCrowd(preset) {
     }]),
     vertexShader: CROWD_VERT, fragmentShader: CROWD_FRAG, fog: true, alphaToCoverage: true,
   });
+  Object.assign(mat.uniforms, screenU);   // shared objects: one update feeds every material
   const mesh = new THREE.Mesh(g, mat);
   mesh.frustumCulled = false;
   mesh.renderOrder = -1;   // before the seats: discard kills early-z for later draws on tile GPUs
@@ -197,12 +255,34 @@ export function createStadium(ctx) {
     ? new THREE.MeshBasicMaterial({ vertexColors: true, lightMap, lightMapIntensity: LIGHTMAP_MAX * Math.PI, ...o })
     : new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, ...o }));
   const std = (o) => track(new THREE.MeshStandardMaterial({ vertexColors: true, ...o }));
+  // screen light (setScreenLights): added to the lightmap's irradiance, normal from screen derivatives
+  const screenU = makeScreenUniforms();
+  let screenLights = null;
+  const screenLit = (m) => {
+    if (!m.isMeshBasicMaterial) return m;
+    m.onBeforeCompile = (sh) => {
+      Object.assign(sh.uniforms, screenU);
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', '#include <common>\n#ifdef SCREEN_LIGHT\nvarying vec3 vScrW;\n#endif')
+        .replace('#include <fog_vertex>', '#include <fog_vertex>\n#ifdef SCREEN_LIGHT\nvScrW = (modelMatrix * vec4(transformed, 1.0)).xyz;\n#endif');
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', '#include <common>\n#ifdef SCREEN_LIGHT\nvarying vec3 vScrW;\n' + SCREEN_GLSL + '\n#endif')
+        .replace('#include <aomap_fragment>', `#ifdef SCREEN_LIGHT
+          vec3 scrN = normalize(cross(dFdx(vScrW), dFdy(vScrW)));
+          if (dot(scrN, cameraPosition - vScrW) < 0.0) scrN = -scrN;   // face the viewer (double-sided roof)
+          reflectedLight.indirectDiffuse += screenIrradiance(vScrW, scrN) * RECIPROCAL_PI;
+          #endif
+          #include <aomap_fragment>`);
+    };
+    m.customProgramCacheKey = () => 'tp-baked-scr';
+    return m;
+  };
   const mats = {
-    concrete: baked({}),
-    seat: baked({}),
-    roof: baked({ side: THREE.DoubleSide }),
-    dark: baked({}),
-    steel: baked({}),
+    concrete: screenLit(baked({})),
+    seat: screenLit(baked({})),
+    roof: screenLit(baked({ side: THREE.DoubleSide })),
+    dark: screenLit(baked({})),
+    steel: screenLit(baked({})),
     steel_rt: std({ roughness: 0.4, metalness: 0.6 }),
     dark_rt: std({ roughness: 0.45, metalness: 0.4 }),
     tree: track(new THREE.MeshLambertMaterial({ vertexColors: true })),
@@ -246,7 +326,16 @@ export function createStadium(ctx) {
   glows.name = 'floodlightGlow'; glows.frustumCulled = false;
   group.add(glows);
 
-  const crowd = buildCrowd(L);
+  const crowd = buildCrowd(L, screenU);
+  const screenMats = [...['concrete', 'seat', 'roof', 'dark', 'steel'].map((k) => mats[k]).filter((m) => m.isMeshBasicMaterial), crowd.material];
+  function setScreenLightDefine(on) {
+    for (const m of screenMats) {
+      if (!!m.defines?.SCREEN_LIGHT === on) continue;
+      m.defines = m.defines || {};
+      if (on) m.defines.SCREEN_LIGHT = ''; else delete m.defines.SCREEN_LIGHT;
+      m.needsUpdate = true;
+    }
+  }
   track(crowd.geometry); track(crowd.material);
   group.add(crowd);
 
@@ -266,10 +355,14 @@ export function createStadium(ctx) {
       const h = renderer.domElement.height;
       const fov = camera ? camera.fov : 70;
       glowMat.uniforms.uScale.value = h / (2 * Math.tan(THREE.MathUtils.degToRad(fov) / 2)) * haloSize;
+      if (screenLights) syncScreenUniforms(screenU, screenLights());
     },
+    // fn() -> the screens' current lights (screens.lights); evaluated on the baked parts from Medium up
+    setScreenLights(fn) { screenLights = fn; },
     setCrowd(q) { crowd.geometry.instanceCount = Math.round(crowd.geometry.userData.total * q); crowd.visible = q > 0; },
     setDetail(level) {
       glows.visible = level > 0;
+      setScreenLightDefine(level > 0);
       if (meshes.flag) meshes.flag.visible = level > 0;
     },
     dispose() { for (const d of disposables) d.dispose && d.dispose(); },
