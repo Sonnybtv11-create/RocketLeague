@@ -157,7 +157,19 @@ uniform vec3 uTurfTip;
 uniform vec3 uTurfSheen;     // grazing-angle sheen colour (times the sky's brightness)
 uniform vec4 uTurfA;         // x tint variation, y wrap, z translucency, w mow-stripe sheen
 uniform vec4 uTurfB;         // x graze lift, y normal strength, z sheen strength, w paint contrast
-float turfGreen(vec3 c) { return smoothstep(0.015, 0.05, c.g - max(c.r, c.b)); }
+uniform float uFloorLift;    // flat floor: thatch level between blades (0 = bare roots)
+// 1 on turf, 0 on paint: green relative to brightness (turf >= 0.3, white paint and its blended
+// edges < 0.1; an absolute margin would count bright, slightly green-tinted paint as grass)
+float turfPaintFree(vec3 c) { return smoothstep(0.1, 0.2, (c.g - max(c.r, c.b)) / max(c.g, 1e-4)); }
+float turfGreen(vec3 c) { return smoothstep(0.015, 0.05, c.g - max(c.r, c.b)) * turfPaintFree(c); }
+// blade height the flat floor shows for a blade-map texel: matted thatch between the blades, and at
+// grazing angles the blades in front hide the ground, so you see their upper halves. The 3D grass
+// fades into exactly this, so there is no edge where it ends.
+float turfFloorH(float r, float clump, vec3 wp) {
+  vec3 Vw = normalize(cameraPosition - wp);
+  float h = uFloorLift + (1.0 - uFloorLift) * r * mix(0.7, 1.08, clump);
+  return mix(h, 0.45 + 0.55 * h, uTurfB.x * pow(1.0 - abs(Vw.y), 2.0));
+}
 // world xz (m) -> blade map uv; the map is mirrored on alternate mowing stripes (blades lean the other way)
 vec2 turfBladeUV(vec2 w, out float sgn) {
   float band = floor(w.y * ${(100 / STRIPE_W).toFixed(6)});
@@ -297,7 +309,7 @@ export function createTurf(ctx, { field, preset, floorGeometry, maxAniso }) {
   floorMat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, U);
     sh.fragmentShader = sh.fragmentShader
-      .replace('void main() {', 'uniform float uFloorLift;\n' + TURF_PARS + '\nvoid main() {')
+      .replace('void main() {', TURF_PARS + '\nvoid main() {')
       .replace('#include <map_fragment>', `#include <map_fragment>
       vec2 tW = vec2((vMapUv.x - 0.5) * ${(2 * X / 100).toFixed(4)}, (vMapUv.y - 0.5) * ${(2 * Y / 100).toFixed(4)});
       vec3 tF = turfField(vMapUv);
@@ -311,10 +323,7 @@ export function createTurf(ctx, { field, preset, floorGeometry, maxAniso }) {
         float sgn;
         vec2 buv = turfBladeUV(tW, sgn);
         vec4 b = texture2D(uBlade, buv, 1.0);   // one mip blurrier than the shells: no blade-scale sparkle on a flat floor
-        // at grazing angles the blades in front hide the ground between them: you see their upper halves
-        vec3 Vw = normalize(cameraPosition - vec3(tW.x, 0.0, tW.y));
-        float h = uFloorLift + (1.0 - uFloorLift) * b.r * mix(0.7, 1.08, tF.y);
-        h = mix(h, 0.45 + 0.55 * h, uTurfB.x * pow(1.0 - abs(Vw.y), 2.0));
+        float h = turfFloorH(b.r, tF.y, vec3(tW.x, 0.0, tW.y));
         vec3 tc = turfLight(turfAlbedo(tPaint, h, b.a, tF.z), turfNormal(b.gb * 0.6 + 0.2, sgn), h, sgn);
         outgoingLight = mix(outgoingLight, tc, tM);
       }
@@ -349,6 +358,9 @@ export function createTurf(ctx, { field, preset, floorGeometry, maxAniso }) {
       float fade = (1.0 - smoothstep(uFade.x, uFade.y, tpp)) * (1.0 - smoothstep(uFade.z, uFade.w, length(vTurfW.xz - cameraPosition.xz)));
       float hs = tF.x * fade * mix(0.7, 1.08, tF.y);
       if (vLayer > hs) discard;   // above the tallest blade here (no derivatives are taken after this)
+      // no blades on painted lines and pad rings: the paint stays crisp, and the patch edge can't show there
+      hs *= turfPaintFree(texture2D(map, vMapUv).rgb);
+      if (vLayer > hs) discard;
       vec4 b = texture2D(uBlade, buv);
       float cov = turfCover(b, hs, vLayer, tpx, tpy);
       float lay = vLayer;
@@ -368,14 +380,19 @@ export function createTurf(ctx, { field, preset, floorGeometry, maxAniso }) {
       }
       #endif
       if (cov < uAlphaCut) discard;
-      float h = clamp(lay / max(hs, 1e-3), 0.0, 1.0);`)
+      float h = clamp(lay / max(hs, 1e-3), 0.0, 1.0);
+      // towards the end of the patch the blades take on the floor's look (tone and softer normals),
+      // so the 3D grass dissolves into the floor instead of ending in a visible ring round the camera
+      float fb = smoothstep(0.0, 0.75, fade);
+      h = mix(turfFloorH(b.r, tF.y, vTurfW), h, fb);
+      vec2 bgb = mix(b.gb * 0.6 + 0.2, b.gb, fb);`)
       .replace('#include <map_fragment>', `#include <map_fragment>
       diffuseColor.a = cov;`);
     // replace the whole PBR light accumulation with the turf light model
     const a = fs.indexOf('#include <lights_physical_fragment>');
     const bIdx = fs.indexOf('#include <opaque_fragment>');
     fs = fs.slice(0, a) + `
-      vec3 outgoingLight = turfLight(turfAlbedo(diffuseColor.rgb, h, b.a, tF.z), turfNormal(b.gb, sgn), h, sgn);
+      vec3 outgoingLight = turfLight(turfAlbedo(diffuseColor.rgb, h, b.a, tF.z), turfNormal(bgb, sgn), h, sgn);
       ` + fs.slice(bIdx);
     sh.fragmentShader = fs;
   };
