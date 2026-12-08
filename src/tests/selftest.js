@@ -66,6 +66,21 @@ T(1, 'Ball rolls into corner ramp smoothly and stays inside', () => {
   return { pass: minSdf > 60 && maxZ > 200, detail: `min clearance ${minSdf.toFixed(1)} (radius 91.25), climbed to z ${maxZ.toFixed(0)}` };
 });
 
+T(1, 'Ball rolls into a goal corner and stays inside the goal', () => {
+  const w = mkWorld(0);
+  w.ball.reset(0, 5250, K.BALL_REST_Z); w.ball.body.vel.set(900, 1100, 0);
+  let minSdf = Infinity, maxX = 0, maxY = 0;
+  for (let i = 0; i < 480; i++) {
+    w.step();
+    const p = w.ball.body.pos;
+    minSdf = Math.min(minSdf, arenaSDF(p.x, p.y, p.z));
+    maxX = Math.max(maxX, Math.abs(p.x)); maxY = Math.max(maxY, Math.abs(p.y));
+  }
+  // it must reach the back corner of the goal and never poke through the goal's walls
+  return { pass: minSdf > K.BALL_RADIUS - 3 && maxX < 900 && maxY < 6000 && maxX > 650 && maxY > 5700,
+    detail: `min clearance ${minSdf.toFixed(1)} (radius 91.25), reached |x| ${maxX.toFixed(0)} |y| ${maxY.toFixed(0)}` };
+});
+
 T(1, 'Ball at 6000 uu/s never leaves the arena / tunnels the goal frame', () => {
   const w = mkWorld(0);
   let escaped = 0;
@@ -183,6 +198,40 @@ T(2, 'Drives up the wall, along it and onto the ceiling holding throttle', () =>
     if (car.isOnGround && car.up.z < -0.9 && car.pos.z > 1900) onCeil = true;
   }
   return { pass: onWall && onCeil, detail: `wall ${onWall}, ceiling ${onCeil}, max z ${maxZ.toFixed(0)}` };
+});
+
+// The real goal (Rocket League's collision mesh) has vertical side walls that round into the floor
+// and the roof, so a car can drive from the goal floor up a side wall and onto the goal's ceiling.
+T(2, 'Drives up a goal side wall and round onto the goal ceiling', () => {
+  const w = mkWorld(1); const car = w.cars[0];
+  car.setSpawn(-300, 5450, 17, 0, 100);   // inside the orange goal, facing its +x side wall
+  for (let i = 0; i < 20; i++) w.step();
+  let onWall = false, onCeil = false, maxZ = 0;
+  for (let i = 0; i < 300; i++) {
+    car.controls = ctl({ throttle: 1, boost: true });
+    w.step();
+    maxZ = Math.max(maxZ, car.pos.z);
+    if (car.isOnGround && car.up.x < -0.9 && car.pos.z > 250) onWall = true;
+    if (car.isOnGround && car.up.z < -0.9 && car.pos.z > 520) onCeil = true;
+    if (onCeil) break;
+  }
+  return { pass: onWall && onCeil, detail: `goal wall ${onWall}, goal ceiling ${onCeil}, max z ${maxZ.toFixed(0)}` };
+});
+
+T(2, 'Drives up a corner ramp onto the 45° corner wall', () => {
+  const w = mkWorld(1); const car = w.cars[0];
+  car.setSpawn(2200, 3000, 17, Math.PI / 4, 100);   // facing the +x +y corner
+  for (let i = 0; i < 20; i++) w.step();
+  let onCorner = false, maxZ = 0, dot = 0;
+  for (let i = 0; i < 360; i++) {
+    car.controls = ctl({ throttle: 1, boost: i < 120 });
+    w.step();
+    maxZ = Math.max(maxZ, car.pos.z);
+    // the corner wall faces (-1, -1, 0) / sqrt 2
+    const d = -(car.up.x + car.up.y) / Math.SQRT2;
+    if (car.isOnGround && car.pos.z > 400) { dot = Math.max(dot, d); if (d > 0.95) onCorner = true; }
+  }
+  return { pass: onCorner, detail: `on the corner wall ${onCorner} (up·n ${dot.toFixed(3)}), max z ${maxZ.toFixed(0)}` };
 });
 
 T(2, 'Slides off the wall when throttle released', () => {

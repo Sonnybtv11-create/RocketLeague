@@ -26,13 +26,13 @@ export const UU_TO_M = 0.01;
 export const ARENA = Object.freeze({
   EXTENT_X: 4096,          // side walls at x = ±4096
   EXTENT_Y: 5120,          // back walls (goal line) at y = ±5120
-  HEIGHT: 2044,            // ceiling
+  HEIGHT: 2048,            // ceiling (z of the collision ceiling plane, as in the game / RocketSim)
   GOAL_DEPTH_Y: 6000,      // back of the net at y = ±6000 (depth 880)
   GOAL_HALF_WIDTH: 892.755,
   GOAL_HEIGHT: 642.775,
   CORNER_CATHETUS: 1152,   // 45° corner walls cut 1152 off each axis
   FLOOR_FILLET: 256,       // curved floor->wall transition radius
-  CEIL_FILLET: 256,        // curved wall->ceiling transition radius
+  CEIL_FILLET: 512,        // curved wall->ceiling transition radius (from the collision mesh)
   CORNER_ROUND: 200,       // rounding of the vertical edges of the octagon
   GOAL_SCORE_Y: 5124.25,   // goal when |ball.y| > GOAL_SCORE_Y + ball radius
 });

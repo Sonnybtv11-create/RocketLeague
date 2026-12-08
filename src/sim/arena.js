@@ -1,123 +1,24 @@
-// Arena collision as an analytic signed distance field (Unreal Units, Z-up).
-// sdf(x,y,z) > 0 in free space, = distance to the nearest solid surface.
+// Arena collision (Unreal Units, Z up): the signed distance to Rocket League's real Soccar collision
+// mesh. sdf(x,y,z) > 0 in free space, = distance to the nearest solid surface.
 //
-// Construction:
-//  * Horizontal footprint: an octagon (rectangle 2X × 2Y with 45° corner cuts of
-//    catheti C) whose vertical edges are rounded with radius R_CORNER. The
-//    inside distance u(x,y) to that footprint is exact for convex shapes.
-//  * Vertical profile: the (u, z) quarter-plane with a quarter-circle fillet of
-//    radius R_FLOOR at the floor and R_CEIL at the ceiling (the curved
-//    floor->wall and wall->ceiling transitions).
-//  * Goals: the back wall term is replaced near the goal mouth by the exact
-//    distance to a "plane with a rectangular hole" (the goal opening), and the
-//    goal interior is a box |x|<GW, 0<z<GH, Y<|y|<GD.
-// The render mesh is generated from the same functions (see arenaRing /
-// arenaProfile below) so visuals and collision never disagree.
-
+// The mesh is the game's own (RLUtilities' Soccar pieces, assembled in sim/soccarField.js); its
+// distance field is baked into a grid when first used (sim/arenaGrid.js). So the goals have their
+// real curved sides and roof (a car can drive up a goal wall and round onto its ceiling), and the
+// corners, ramps and ceiling fillets have their real profiles. The render shell is built from the
+// same triangles, so visuals and collision agree.
 import { ARENA } from '../contracts.js';
+import { gridSDF, gridNormal, arenaGrid } from './arenaGrid.js';
 
+// Legacy analytic shape constants, still used by parts of the renderer (pitch texture layout).
 const X = ARENA.EXTENT_X, Y = ARENA.EXTENT_Y, H = ARENA.HEIGHT, C = ARENA.CORNER_CATHETUS;
 const RF = ARENA.FLOOR_FILLET, RCG = ARENA.CEIL_FILLET, RC = ARENA.CORNER_ROUND;
 const GW = ARENA.GOAL_HALF_WIDTH, GH = ARENA.GOAL_HEIGHT, GD = ARENA.GOAL_DEPTH_Y;
 const SQ2 = Math.SQRT2;
 const DIAG = X + Y - C; // corner plane: |x| + |y| = DIAG
 
-// --- 2D inside distance to the rounded octagon (first-quadrant coords) -------
-// Planes (inward distance): side: X - ax ; back: Y - ay ; corner: (DIAG - ax - ay)/√2
-// Eroded by RC, then distance-to-eroded-polygon gives the rounded result.
-const EX = X - RC, EY = Y - RC, ED = DIAG - RC * SQ2;
-// eroded vertices
-const VA = [EX, ED - EX];      // side/corner vertex
-const VB = [ED - EY, EY];      // corner/back vertex
-
-function footprintDist(ax, ay, backTerm) {
-  // backTerm: externally supplied distance for the back plane (hole aware) or null
-  const dS = X - ax;
-  const dB = backTerm === null ? (Y - ay) : backTerm;
-  const dC = (DIAG - ax - ay) / SQ2;
-  if (backTerm !== null) {
-    // near the goal: rounding vertices are far away, plain min is exact
-    return Math.min(dS, dB, dC);
-  }
-  if (dS >= RC && dB >= RC && dC >= RC) return Math.min(dS, dB, dC);
-  // distance from (ax, ay) to the eroded polygon (x<=EX, y<=EY, x+y<=ED)
-  const vS = ax - EX, vB = ay - EY, vC = (ax + ay - ED) / SQ2; // >0 = violated
-  let best = Infinity;
-  // try projecting on each violated plane
-  if (vS > 0) { const py = ay; if (py <= EY && EX + py <= ED + 1e-9) best = Math.min(best, vS); }
-  if (vB > 0) { const px = ax; if (px <= EX && px + EY <= ED + 1e-9) best = Math.min(best, vB); }
-  if (vC > 0) {
-    const px = ax - vC / SQ2, py = ay - vC / SQ2;
-    if (px <= EX + 1e-9 && py <= EY + 1e-9) best = Math.min(best, vC);
-  }
-  if (best === Infinity) {
-    const da = Math.hypot(ax - VA[0], ay - VA[1]);
-    const db = Math.hypot(ax - VB[0], ay - VB[1]);
-    best = Math.min(da, db);
-  }
-  return RC - best;
-}
-
-// Distance (from inside the arena, |y| <= Y) to the back wall with the goal hole
-function backHoleDist(ax, ay, z) {
-  const w = Y - ay;
-  let h = 0;
-  if (ax < GW && z < GH) h = Math.min(GW - ax, GH - z);
-  return Math.sqrt(w * w + h * h);
-}
-
-// Vertical profile: u = horizontal inside distance, z = height
-function profileDist(u, z) {
-  if (u < RF && z < RF) return RF - Math.hypot(RF - u, RF - z);
-  const zc = H - z;
-  if (u < RCG && zc < RCG) return RCG - Math.hypot(RCG - u, RCG - zc);
-  return Math.min(u, z, zc);
-}
-
-export function arenaSDF(x, y, z) {
-  const ax = Math.abs(x), ay = Math.abs(y);
-  if (ay <= Y) {
-    if (ax < GW && z < GH) {
-      // In front of the goal mouth: the back wall (and its floor ramp) has a
-      // rectangular hole here. Distance to the cut solid = min of the end face
-      // of the cut back-wall profile, the wall above the crossbar, the floor and
-      // the remaining walls.
-      const w = Y - ay;
-      const pd = profileDist(w, z);
-      const dx = GW - ax;
-      const endFace = pd < 0 ? dx : Math.sqrt(dx * dx + pd * pd);
-      const dz = GH - z;
-      const above = Math.sqrt(w * w + dz * dz);
-      const others = profileDist(Math.min(X - ax, (DIAG - ax - ay) / SQ2), z);
-      return Math.min(z, endFace, above, others);
-    }
-    let r = profileDist(footprintDist(ax, ay, null), z);
-    // Inside the back-wall ramp right next to the goal opening, free space (the mouth)
-    // is only (ax - GW) away through the ramp's end face.
-    if (r < 0 && ax >= GW && z < GH && (Y - ay) < RF) r = Math.max(r, -(ax - GW));
-    return r;
-  }
-  // beyond the goal line
-  if (ax < GW && z < GH) {
-    // inside the goal prism
-    return Math.min(GW - ax, GH - z, z, GD - ay);
-  }
-  // inside the solid back wall (around the goal): negative distance to free space
-  const toArena = -profileDist(Y - ay, z); // back to arena free space incl. the floor fillet
-  const dx = Math.max(ax - GW, 0), dz = Math.max(z - GH, 0);
-  const toGoal = Math.hypot(dx, dz);
-  return -Math.min(toArena, toGoal) - 1e-3;
-}
-
-const NEPS = 0.5;
-export function arenaNormal(x, y, z, out) {
-  const nx = arenaSDF(x + NEPS, y, z) - arenaSDF(x - NEPS, y, z);
-  const ny = arenaSDF(x, y + NEPS, z) - arenaSDF(x, y - NEPS, z);
-  const nz = arenaSDF(x, y, z + NEPS) - arenaSDF(x, y, z - NEPS);
-  const l = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
-  out.x = nx / l; out.y = ny / l; out.z = nz / l;
-  return out;
-}
+export const arenaSDF = gridSDF;
+export function arenaNormal(x, y, z, out) { return gridNormal(x, y, z, out); }
+export { arenaGrid };
 
 // Ray vs arena: sphere tracing. Returns hit distance t (or -1) and fills normal.
 export function arenaRaycast(ox, oy, oz, dx, dy, dz, maxLen, outNormal) {
