@@ -56,17 +56,19 @@ tell the other side.
 
 ## 4. Light from the screens
 
-The lighting engine (`src/render/lighting/lighting.js`) gives the screens system real-time light
-slots: `ctx.addLocalLight({ type: 'point' | 'spot', position, color, intensity,
-distance, angle, penumbra, target, priority })` returns `{ set(patch), dispose() }` (render space,
-metres; details in the file's header). There is a fixed number of slots per quality level (Low and
-Medium 0, High 2 point + 2 spot, Ultra 4 point + 4 spot; nothing is spent until the first call), so
-adding, moving or removing lights never recompiles materials. A light shows while it holds a slot
-(highest `priority` first); on Low and Medium `addLocalLight` still returns a handle that simply never
-gets a slot. Slot lights reach the real-time lit
-surfaces (cars, ball, the Soccar shell's walls, the pitch). The stadium itself is baked
-(`tools/blender/arena_build.py --bake`): its lightmap may hold a dim, neutral screen glow, never
-content colours.
+The screens system lights the arena itself (`src/render/screens/emission.js`, MANUAL.md §6): a fixed
+set of lights per quality level, coloured by what the displays show. Those lights reach the real-time
+lit surfaces: cars, ball, the Soccar shell (walls, glass, goals) and the pitch. The stadium (stands,
+roof, crowd) is lit by a lightmap baked in Blender (`tools/blender/arena_build.py --bake`), so screen
+light does not tint it; its lightmap may hold a dim, neutral screen glow, never content colours.
+
+For any other emitter the lighting engine (`src/render/lighting/lighting.js`) offers real-time
+light slots: `ctx.addLocalLight({ type: 'point' | 'spot', position, color, intensity, distance,
+angle, penumbra, target, priority })` returns `{ set(patch), dispose() }` (render space, metres;
+details in the file's header). There is a fixed number of slots per quality level (Low and Medium 0,
+High 2 point + 2 spot, Ultra 4 point + 4 spot; nothing is spent until the first call), so adding,
+moving or removing lights never recompiles materials. A light shows while it holds a slot (highest
+`priority` first); on Low and Medium the handle simply never gets a slot.
 
 ## 5. Integration
 
@@ -74,7 +76,9 @@ content colours.
   `screenMounts`. `environment.js` passes them to
   `createScreens(ctx, mounts)` from `src/render/screens/`, which returns
   `{ update(dt, matchView, events), setQuality(name), dispose() }`.
-- Until the new arena lands, the screens system tests on temporary mounts placed in today's
-  stadium. Once the arena merges, those are deleted in favour of the arena's real `screenMounts`.
+- The DFH stadium's mounts: 2 jumbos (one per end, 16 × 9 m), 138 ribbons (every tier fascia and
+  the roof edge, one flat chord per facet of the bowl), 25 boards (the wall's board band, on the
+  straight runs of the real Soccar wall) and 4 corner towers. The temporary mounts the screens
+  system tested on are deleted.
 - Whichever branch merges second does the integration and rebuilds `index.html`. Never merge the
   generated `index.html` by hand.

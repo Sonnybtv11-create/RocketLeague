@@ -540,7 +540,8 @@ function frame(now) {
   }
 
   // render modules
-  safe('env', () => env.update(view, dt));
+  const evs = frameEvents.splice(0);
+  safe('env', () => env.update(view, dt, evs));
   safe('ball', () => ballModel.update(view.ball, dt, view));
   safe('cars', () => {
     for (const cv of view.cars) {
@@ -548,7 +549,6 @@ function frame(now) {
       if (m) m.update(cv, dt, view);
     }
   });
-  const evs = frameEvents.splice(0);
   if (game.lan === 'host' && game.net) safe('net', () => hostSend(evs, replay, now));
   safe('vfx.events', () => vfx.onEvents(evs, view));
   safe('camera', () => camCtl.update(view, camOpts, dt));
