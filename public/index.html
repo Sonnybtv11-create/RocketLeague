@@ -6454,8 +6454,9 @@ var BLADE_TILE = 1;
 var BLADE_ROT = 0.37;
 var MACRO_TILE = 3.7;
 var TEXEL = BLADE_TILE / BLADE_N;
-var FADE_TPP = [3, 5.5];
+var FADE_TPP = [4, 10];
 var FLOOR_LIFT = [0.15, 0.4];
+var SHELL_LIFT = 0.2;
 function periodicNoise(R, n, fmin, fmax) {
   const waves = [];
   for (let k = 0; k < n; k++) {
@@ -6703,6 +6704,7 @@ function turfUniforms(preset, blade, field) {
     uFade: { value: new THREE4.Vector4(FADE_TPP[0], FADE_TPP[1], 10, 12) },
     uAlphaCut: { value: 0.02 },
     uFloorLift: { value: FLOOR_LIFT[1] },
+    uShellLift: { value: SHELL_LIFT },
     uLayerStep: { value: 1 / 8 }
   };
 }
@@ -6742,20 +6744,17 @@ function createTurf(ctx2, { field, preset, floorGeometry, maxAniso }) {
       vTurfW = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;
       vLayer = instanceMatrix[3][1] * ${(1 / GRASS_H).toFixed(4)};
       vMapUv = vec2(vTurfW.x * ${(100 / (2 * X4)).toFixed(8)} + 0.5, vTurfW.z * ${(100 / (2 * Y4)).toFixed(8)} + 0.5);`);
-    let fs = sh.fragmentShader.replace("void main() {", "varying vec3 vTurfW;\nvarying float vLayer;\nuniform vec4 uFade;\nuniform float uAlphaCut;\nuniform float uLayerStep;\n" + TURF_PARS + "\nvoid main() {").replace("#include <clipping_planes_fragment>", `#include <clipping_planes_fragment>
+    let fs = sh.fragmentShader.replace("void main() {", "varying vec3 vTurfW;\nvarying float vLayer;\nuniform float uShellLift;\nuniform vec4 uFade;\nuniform float uAlphaCut;\nuniform float uLayerStep;\n" + TURF_PARS + "\nvoid main() {").replace("#include <clipping_planes_fragment>", `#include <clipping_planes_fragment>
       vec3 tF = turfField(vMapUv);
       float sgn;
       vec2 buv = turfBladeUV(vTurfW.xz, sgn);
       // blade footprint on screen: shrink the blades into the floor before they get sub-pixel
       vec2 tp = buv * ${BLADE_N.toFixed(1)};
       vec2 tpx = dFdx(tp), tpy = dFdy(tp);
-      float tpp = max(length(tpx), length(tpy));
+      float tpp = min(length(tpx), length(tpy));
       float fade = (1.0 - smoothstep(uFade.x, uFade.y, tpp)) * (1.0 - smoothstep(uFade.z, uFade.w, length(vTurfW.xz - cameraPosition.xz)));
       float hs = tF.x * fade * mix(0.7, 1.08, tF.y);
       if (vLayer > hs) discard;   // above the tallest blade here (no derivatives are taken after this)
-      // no blades on painted lines and pad rings: the paint stays crisp, and the patch edge can't show there
-      hs *= turfPaintFree(texture2D(map, vMapUv).rgb);
-      if (vLayer > hs) discard;
       vec4 b = texture2D(uBlade, buv);
       float cov = turfCover(b, hs, vLayer, tpx, tpy);
       float lay = vLayer;
@@ -6775,11 +6774,15 @@ function createTurf(ctx2, { field, preset, floorGeometry, maxAniso }) {
       }
       #endif
       if (cov < uAlphaCut) discard;
+      // no blades on painted lines and pad rings, so the paint stays crisp (tested only where a blade
+      // covers the pixel: most fragments are gone by now; map_fragment's fetch of the same texel is cached)
+      float pf = turfPaintFree(texture2D(map, vMapUv).rgb);
+      if (pf < 0.999) { hs *= pf; cov = turfCover(b, hs, lay, tpx, tpy); if (cov < uAlphaCut) discard; }
       float h = clamp(lay / max(hs, 1e-3), 0.0, 1.0);
       // towards the end of the patch the blades take on the floor's look (tone and softer normals),
       // so the 3D grass dissolves into the floor instead of ending in a visible ring round the camera
       float fb = smoothstep(0.0, 0.75, fade);
-      h = mix(turfFloorH(b.r, tF.y, vTurfW), h, fb);
+      h = mix(turfFloorH(b.r, tF.y, vTurfW), uShellLift + (1.0 - uShellLift) * h, fb);
       vec2 bgb = mix(b.gb * 0.6 + 0.2, b.gb, fb);`).replace("#include <map_fragment>", `#include <map_fragment>
       diffuseColor.a = cov;`);
     const a = fs.indexOf("#include <lights_physical_fragment>");
@@ -6806,11 +6809,25 @@ function createTurf(ctx2, { field, preset, floorGeometry, maxAniso }) {
       grassMat.defines.TURF_SUB = sub2;
       grassMat.needsUpdate = true;
     }
-    const m4 = new THREE4.Matrix4();
-    for (let i = 0; i < n; i++) grass.setMatrixAt(i, m4.makeTranslation(0, GRASS_H * (n - i) / n, 0));
     grass.count = n;
-    grass.instanceMatrix.needsUpdate = true;
+    layoutKey = "";
     syncGrass();
+  }
+  if (typeof window !== "undefined") window.__turfLayers = (n, sub2) => setLayers(n, sub2);
+  const _m42 = new THREE4.Matrix4(), _q5 = new THREE4.Quaternion(), _p3 = new THREE4.Vector3(), _s3 = new THREE4.Vector3();
+  let layoutKey = "";
+  function layoutLayers(ft, pixAt1m) {
+    const key = layers + ":" + ft[0] + ":" + ft[1] + ":" + patchR.toFixed(3);
+    if (key === layoutKey) return;
+    layoutKey = key;
+    for (let i = 0; i < layers; i++) {
+      const l = (layers - i) / layers;
+      const sMax = Math.min(1, Math.max(0, 1 - l / 1.08));
+      const x = 0.5 - Math.sin(Math.asin(1 - 2 * sMax) / 3);
+      const r = Math.min(patchR, 1.05 * (ft[0] + x * (ft[1] - ft[0])) * TEXEL / pixAt1m);
+      grass.setMatrixAt(i, _m42.compose(_p3.set(0, GRASS_H * l, 0), _q5, _s3.set(2 * r, 1, 2 * r)));
+    }
+    grass.instanceMatrix.needsUpdate = true;
   }
   function syncGrass() {
     grass.visible = grassOn && layers > 0;
@@ -6821,14 +6838,17 @@ function createTurf(ctx2, { field, preset, floorGeometry, maxAniso }) {
     if (!grassOn || !layers) return;
     const hPx = renderer2.getDrawingBufferSize(_v4).y || 1080;
     const pixAt1m = 2 * Math.tan(THREE4.MathUtils.degToRad(camera2.fov) / 2) / hPx;
-    patchR = Math.min(24, FADE_TPP[1] * TEXEL / pixAt1m);
+    const ft = typeof window !== "undefined" && window.__fadeTpp || FADE_TPP;
+    U2.uFade.value.x = ft[0];
+    U2.uFade.value.y = ft[1];
+    patchR = Math.min(ft[2] || 24, ft[1] * TEXEL / pixAt1m);
     U2.uFade.value.z = patchR * 0.8;
     U2.uFade.value.w = patchR * 0.97;
     grass.position.set(camera2.position.x, 0, camera2.position.z);
-    grass.scale.set(2 * patchR, 1, 2 * patchR);
+    layoutLayers(ft, pixAt1m);
     grass.visible = grassOn && layers > 0 && camera2.position.y < patchR;
   }
-  const LAYERS = { low: [0, 0], medium: [8, 1], high: [10, 2], ultra: [14, 2] };
+  const LAYERS = { low: [0, 0], medium: [6, 1], high: [8, 1], ultra: [10, 2] };
   function setQuality(name) {
     const [n, sub2] = LAYERS[name] || LAYERS.high;
     setLayers(n, sub2);

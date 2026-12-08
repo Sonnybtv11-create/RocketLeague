@@ -112,7 +112,9 @@ the sim runs slower than real time.
   gitignored.
 - Hooks: `window.__api` (`getInput()`, `startFreePlay()`), `window.__game` (`world`, `match`, `fps`)
   and `window.__render`. With `cam=` set, assigning `window.__cam = [x,y,z,tx,ty,tz]` moves the fixed
-  camera (scripted camera paths), and `window.__turf` holds the live turf uniforms for tuning.
+  camera (scripted camera paths), and `window.__turf` holds the live turf uniforms for tuning
+  (`window.__fadeTpp = [start, end, maxRadius]` and `window.__turfLayers(n, sub)` try other grass
+  reach / layer counts live).
   `?cardebug=1` exposes `window.__carsDebug.models`, and
   `window.__audioStats()` reports audio activity.
 - Sim events are cleared at the start of each tick. To fake one (a demolition, say), emit it inside
@@ -144,8 +146,11 @@ the sim runs slower than real time.
   - `env/turf.js`: the pitch turf. A procedural blade map (tufts of flat blades, 1 m tile, mirrored on
     alternate mow stripes) drives both the flat floor (every level; the only turf on Low) and the 3D
     grass: shell layers in a patch that follows the camera (Medium and up), plus virtual sub-layers
-    between shells. Both use one turf light model instead of the full PBR path. The shells end where
-    a blade would be about a pixel, so the patch radius scales with resolution. The turf mask (where
+    between shells. Both use one turf light model instead of the full PBR path. The shells fade
+    where a blade is about a pixel wide *across* the view (not along it, or the grass stops a few
+    metres in front of a chase camera), so the reach scales with resolution; each layer's patch only
+    reaches as far as blades can be that tall. Near the end the shells take on the floor's tone, so
+    no edge shows. No blades grow on paint. The turf mask (where
     grass grows: not on lines, aprons or pads) comes from `env/textures.js`; colours come from the
     preset's `turf` block.
   - `lighting/`: per-arena lighting. `presets.js` is data only (key light, fills, ambient,
