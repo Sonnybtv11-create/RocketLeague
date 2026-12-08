@@ -25,14 +25,14 @@ export const SHELL_Z_GLASS_M = SHELL_Z_GLASS;
 export const SHELL_BOARD_BAND = [3.05, 4.05];
 
 export const SHELL_STYLE = {
-  panel: 0xb9bec7,        // wall panel base colour (sRGB)
-  panelDark: 0x3a3f48,    // panel seams / ramp perforation
+  panel: 0x9aa1ad,        // wall panel base colour (sRGB)
+  panelDark: 0x2a2f38,    // panel seams / ramp perforation
   band: 0x0d0f13,         // board band
   rim: 0x8d939c,          // rim along the top of the solid wall
   ledFoot: 2.2,           // emissive strength of the LED line along the foot of the ramp
   ledTop: 3.0,            // LED lines under the board band and on the rim
   glassHex: 5.2,          // hex size of the glass (m, flat to flat)
-  glassLine: 0.9,         // emissive strength of the glass hex edges
+  glassLine: 0.5,         // emissive strength of the glass hex edges
 };
 
 const GLSL_COMMON = /* glsl */`
@@ -121,7 +121,7 @@ function glassMaterial(preset, st) {
   const [blue, orange] = teamColors();
   const m = new THREE.MeshStandardMaterial({
     color: 0xffffff, roughness: 0.08, metalness: 0.0, transparent: true, depthWrite: false, side: THREE.DoubleSide,
-    envMapIntensity: 0.55, emissive: 0xffffff, forceSinglePass: true,
+    envMapIntensity: 0.55, emissive: 0xffffff, forceSinglePass: true, blending: THREE.AdditiveBlending,
   });
   m.name = 'shell.glass';
   const u = { uBlue: { value: blue }, uOrange: { value: orange }, uHex: { value: st.glassHex }, uLine: { value: st.glassLine * (preset.emissive ?? 1) } };
@@ -137,9 +137,10 @@ function glassMaterial(preset, st) {
         float near = aaLine(e, 0.05) * 0.25;
         // fade the hexes out high up: a faint field, strongest just above the solid wall
         float fade = mix(1.0, 0.35, smoothstep(5.0, 18.0, vShellW.y));
-        diffuseColor.rgb = mix(vec3(0.75, 0.85, 0.95), team, 0.35);
-        diffuseColor.a = (0.035 + line * 0.5 + near * 0.2) * fade;
-        vec3 shellEmis = team * (line + near * 0.4) * uLine * fade;`)
+        // additive: the glass only adds light (reflections + glowing hex edges), never darkens
+        diffuseColor.rgb = vec3(0.0);
+        diffuseColor.a = 1.0;
+        vec3 shellEmis = mix(team, vec3(0.8, 0.9, 1.0), 0.35) * (line + near * 0.35) * uLine * fade;`)
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance = shellEmis;');
   };
   m.customProgramCacheKey = () => 'tp-shell-glass';

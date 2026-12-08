@@ -20,7 +20,6 @@ import { createSky, createScenery } from './env/sky.js';
 import { createPads } from './env/pads.js';
 import { createGoals } from './env/goals.js';
 import { createStadium } from './env/stadium.js';
-import { createSkyline } from './env/skyline.js';
 import { resolvePreset } from './lighting/presets.js';
 import { createLighting, presetDir } from './lighting/lighting.js';
 
@@ -28,9 +27,8 @@ const S = 0.01;
 const { X, Y, H, GW, GD } = ARENA_PARAMS;
 
 // The arena's lighting preset (render/lighting/presets.js). Every arena names one; a future arena
-// with its own look adds a preset there and points at it here. Dev override: ?light=day|dusk|night
-// (or any preset id).
-export const ARENA_LIGHTING = 'stadium_day';
+// with its own look adds a preset there and points at it here. Dev override: ?light=<preset id>.
+export const ARENA_LIGHTING = 'dfh_day';
 function lightingPresetId(ctx) {
   if (ctx.lightingPreset) return ctx.lightingPreset;
   const m = typeof location !== 'undefined' && /[?&]light=([\w-]+)/.exec(location.search);
@@ -66,8 +64,6 @@ export function createEnvironment(ctx) {
   root.add(goals.object3d);
   const stadium = createStadium(ctx);
   root.add(stadium.object3d);
-  const skyline = createSkyline(preset);
-  root.add(skyline.object3d);
   const pads = createPads(ctx);
   root.add(pads.object3d);
 
@@ -98,7 +94,6 @@ export function createEnvironment(ctx) {
       const wasLow = curDetail === 0;
       curDetail = detailLvl;
       stadium.setDetail(detailLvl);
-      skyline.setDetail(detailLvl);
       pads.setDetail(detailLvl);
       sky.material.uniforms.uCloudDetail.value = detailLvl === 0 ? 4 : 6;
       const aniso = detailLvl === 0 ? Math.min(4, maxAniso) : maxAniso;
@@ -124,7 +119,7 @@ export function createEnvironment(ctx) {
     setQuality,
     setGrass,
     dispose() {
-      pads.dispose(); goals.dispose(); stadium.dispose(); skyline.dispose(); shell.dispose();
+      pads.dispose(); goals.dispose(); stadium.dispose(); shell.dispose();
       for (const d of disposables) d.dispose && d.dispose();
       turf.dispose();
       lighting.dispose();

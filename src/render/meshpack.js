@@ -3,13 +3,13 @@
 //   scale        multiplies the dequantised positions (e.g. 1/100: uu -> metres)
 //   blenderAxes  true: Blender (x, y, z up) -> three (x, z, -y); false: positions used as stored
 // Every geometry carries position, normal and a vertex colour (from the palette); slots exported
-// with UVs also get a uv attribute.
+// with UVs also get a uv attribute, slots with lightmap UVs a uv1 attribute (texture.channel = 1).
 import * as THREE from 'three';
 
 export function decodeMesh(meta, b64, { scale = 1, blenderAxes = true } = {}) {
   const bin = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)).buffer;
   const q = scale / meta.q, out = {};
-  for (const { nv, ni, off, wide, slot, uv } of meta.parts) {
+  for (const { nv, ni, off, wide, slot, uv, uv2 } of meta.parts) {
     let o = off;
     const P = new Int16Array(bin, o, nv * 3); o += nv * 6;
     const N = new Int8Array(bin, o, nv * 3); o += nv * 3;
@@ -17,6 +17,8 @@ export function decodeMesh(meta, b64, { scale = 1, blenderAxes = true } = {}) {
     o = (o + 3) & ~3;
     let U = null;
     if (uv) { U = new Uint16Array(bin, o, nv * 2); o += nv * 4; }
+    let U2 = null;
+    if (uv2) { U2 = new Uint16Array(bin, o, nv * 2); o += nv * 4; }
     const I = wide ? new Uint32Array(bin, o, ni) : new Uint16Array(bin, o, ni);
     const pos = new Float32Array(nv * 3), nrm = new Float32Array(nv * 3), col = new Float32Array(nv * 3);
     for (let v = 0; v < nv; v++) {
@@ -42,6 +44,11 @@ export function decodeMesh(meta, b64, { scale = 1, blenderAxes = true } = {}) {
       const t = new Float32Array(nv * 2);
       for (let k = 0; k < nv * 2; k++) t[k] = U[k] / meta.uvq;
       g.setAttribute('uv', new THREE.BufferAttribute(t, 2));
+    }
+    if (U2) {
+      const t = new Float32Array(nv * 2);
+      for (let k = 0; k < nv * 2; k++) t[k] = U2[k] / 65535;
+      g.setAttribute('uv1', new THREE.BufferAttribute(t, 2));
     }
     g.setIndex(new THREE.BufferAttribute(wide ? new Uint32Array(I) : new Uint16Array(I), 1));
     g.computeBoundingSphere();
