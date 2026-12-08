@@ -1,6 +1,6 @@
 // Arena lighting presets: DATA ONLY. Each arena names one of these (see ARENA_LIGHTING in
 // render/environment.js); render/lighting/lighting.js turns it into lights, sky, reflections, haze,
-// grade and bloom. Everything that makes an arena look like a day / dusk / night / indoor venue lives
+// grade and bloom. Everything that makes an arena look like its venue and time of day lives
 // here. Everything every arena shares (glossy clear-coat cars, crisp contact shadows, selective bloom,
 // aerial haze, the tone curve) lives in code and holds for every preset.
 //

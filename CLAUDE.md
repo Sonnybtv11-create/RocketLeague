@@ -93,7 +93,7 @@ the sim runs slower than real time.
   - `scene=freeplay|kickoff|spectate`, `q=high`, `size=2` (team size)
   - `body=<id>`: dev override, no unlock needed
   - `cam=x,y,z,tx,ty,tz`: fixed camera in sim uu
-  - `light=day|dusk|night` (or a preset id): dev override of the arena's lighting preset
+  - `light=<preset id>`: dev override of the arena's lighting preset (today only `dfh_day`)
   - `grass=0|1`, `rs=0.5..1` (render scale): dev overrides of those graphics settings
   - hide the HUD for comparisons: `--eval="document.querySelector('#ui-root').style.display='none'"`
 - `node tools/chase.mjs --body=jeep --drive=circle --cam=0.55,0.5,-0.95 shots/c` takes close-ups
@@ -101,9 +101,9 @@ the sim runs slower than real time.
   moving parts.
   - `--demo=N` demolishes the car after frame N.
   - `--match=goal|win|lose` fakes match states for the driver animations.
-  - `--q=medium`, `--extra=light=night`, `--gpu` as for shot.mjs.
+  - `--q=medium`, `--extra=<query>`, `--gpu` as for shot.mjs.
   - Use it for moving parts, rigs and VFX near the car.
-- `node tools/gpuperf.mjs [--q=low,medium] [--query=...] [--extra=light=night]` measures the render
+- `node tools/gpuperf.mjs [--q=low,medium] [--query=...] [--extra=...]` measures the render
   cost per quality level at 1080p on the real GPU (whole frame: shadow map + scene + post, fenced
   with a pixel readback; timer queries are unreliable on ANGLE/Metal). Compare levels and runs, not
   the 16.7 ms budget: the dev Mac is far faster than a school laptop. Report before/after numbers for
@@ -166,9 +166,12 @@ the sim runs slower than real time.
   - `lighting/`: per-arena lighting. `presets.js` is data only (key light, fills, ambient,
     reflections, sky, backdrop, haze, floodlights, emissive scale, exposure, grade, bloom, optional
     local lights, optional turf look); each arena names one (`ARENA_LIGHTING` in `environment.js`, today
-    `stadium_day`; `stadium_dusk` / `stadium_night` are test presets). `lighting.js` builds the
-    lights, the camera-following shadow, the one env map per arena (captured from the arena itself)
-    and the haze; `tonecurve.js` is the shared tone curve + grade (three.js CustomToneMapping: Low
+    `dfh_day`, a fixed sunny afternoon: there is one time of day per arena). The stadium's static
+    geometry is lit by a lightmap that `tools/blender/arena_build.py --bake` bakes in Cycles from
+    that preset's sun and sky, so re-bake after changing its key, ambient or sky. `lighting.js`
+    builds the lights (real-time sun shadows only for cars and ball), the camera-following shadow,
+    the one env map per arena (captured from the arena itself), the haze and the runtime local-light
+    slots (`ctx.addLocalLight`, documented in its header); `tonecurve.js` is the shared tone curve + grade (three.js CustomToneMapping: Low
     runs it in every material, Medium+ once in the post output pass). Things every arena shares
     (glossy clear-coat cars, contact shadows, selective bloom, haze model) stay in code. A new arena
     adds a preset; it shouldn't need code changes. Arena modules read `ctx.lighting` for preset

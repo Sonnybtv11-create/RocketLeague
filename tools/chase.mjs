@@ -10,7 +10,7 @@
 //     --demo=N                   demolish the car right after frame N (tests the demo sequence)
 //     --match=goal|win|lose      fake the match view: a goal by the player's team / match won / lost
 //     --scene=freeplay           any ?scene= value (freeplay, kickoff, spectate)
-//     --q=high --extra=light=night   quality level and extra query parameters
+//     --q=high --extra=grass=0      quality level and extra query parameters
 //     --gpu                      real GPU (Mac: Metal) instead of SwiftShader
 // Writes <out_prefix>-<i>.png (default shots/chase) and prints each frame's part angles and the fps.
 // Headless rendering runs at ~5 fps, so the sim runs slower than real time: allow for it in --step.

@@ -1,7 +1,7 @@
 // GPU frame-cost benchmark per quality level (real GPU via ANGLE/Metal on the Mac).
 // Usage:
 //   node tools/gpuperf.mjs [--final] [--q=low,medium,high,ultra] [--reps=200] [--w=1920 --h=1080]
-//                          [--query="scene=kickoff&cam=..."] [--extra="light=night"]
+//                          [--query="scene=kickoff&cam=..."] [--extra="grass=0"]
 // After the scene settles it re-renders the current frame (shadow map + scene + post chain, exactly
 // what post.render() does each game frame) `reps` times, each fenced with a 1-pixel readback, and prints the
 // median / p90 milliseconds per render. That is GPU time plus three.js's per-draw CPU cost, which is
