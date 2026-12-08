@@ -101,8 +101,8 @@ interiors) that every map builds on (`tools/blender/models/soccar_shell.blend`,
 `src/render/env/soccarShell.js`).
 
 The stadium round it is modelled by `tools/blender/arena_build.py`: stands, roof, floodlights, end
-podiums, flags, trees, display housings and the screen mounts, plus a lightmap baked in Cycles under
-the arena's sun and sky (`--bake`). It saves `tools/blender/models/arena_stadium.blend` and exports
+podiums, flags, trees, display housings and the screen mounts the LED screens (`src/render/screens/`)
+show on, plus a lightmap baked in Cycles under the arena's fixed sunny afternoon (`--bake`). It saves `tools/blender/models/arena_stadium.blend` and exports
 `src/render/env/stadiumMesh.js`. The goal frames and boost pads come from
 `tools/blender/arena_assets.py` (`src/render/env/arenaAssets.js`). Material names start with the game
 slot they map to. All Blender scripts share `tools/blender/meshpack.py` for export.

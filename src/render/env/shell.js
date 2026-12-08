@@ -3,7 +3,7 @@
 // the real dimensions and what you see is what the cars and ball hit. This module gives the standard
 // parts their materials; a map passes a style to change the look, never the shape.
 //
-// createShell(ctx, preset, style?) -> { object3d, floorGeometry, dispose() }
+// createShell(ctx, preset, style?) -> { object3d, floorGeometry, setQuality(name), dispose() }
 //   floorGeometry  the pitch (uv = field uv) for the turf (env/turf.js) to draw
 //   style          optional overrides of SHELL_STYLE below
 //
@@ -144,6 +144,7 @@ function glassMaterial(preset, st) {
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance = shellEmis;');
   };
   m.customProgramCacheKey = () => 'tp-shell-glass';
+  m.userData.line = u.uLine;
   return m;
 }
 
@@ -199,11 +200,15 @@ export function createShell(ctx, preset, style = {}) {
     return mesh;
   };
   add('wall', wallMaterial(preset, st));
-  add('glass', glassMaterial(preset, st), { receive: false, order: 3 });
+  const glass = add('glass', glassMaterial(preset, st), { receive: false, order: 3 });
+  const lineFull = glass.material.userData.line.value;
   for (const part of ['goal_floor', 'goal_side', 'goal_net']) add(part, goalMaterial(preset, part));
   return {
     object3d: group,
     floorGeometry: geo.pitch,
+    // Low has no bloom or AA pass and tone-maps per material, so the additive hex edges read about
+    // twice as bright and harsh there: draw them fainter
+    setQuality(name) { glass.material.userData.line.value = lineFull * (name === 'low' ? 0.5 : 1); },
     dispose() { for (const d of disposables) d.dispose && d.dispose(); },
   };
 }

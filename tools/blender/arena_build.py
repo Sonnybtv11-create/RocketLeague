@@ -142,11 +142,13 @@ class Builder:
             mm = mfn((a[i] + a[j]) * 0.5) if mfn else m
             f = self.bm.faces.new((va[i], vb[i], vb[j], va[j])); f.material_index = self.mi(mm)
             f[self.seg] = base + i // 4
-    def box(self, c, size, m):
+    def box(self, c, size, m, skip=()):
+        """skip: faces to leave out, of 'bottom', 'top', '-y', '+y', '-x', '+x'."""
         hx, hy, hz = size[0] / 2, size[1] / 2, size[2] / 2
         P = [c + Vector((sx * hx, sy * hy, sz * hz)) for sz in (-1, 1) for sy in (-1, 1) for sx in (-1, 1)]
-        for q in ((0, 2, 3, 1), (4, 5, 7, 6), (0, 1, 5, 4), (2, 6, 7, 3), (0, 4, 6, 2), (1, 3, 7, 5)):
-            self.face([P[i] for i in q], m)
+        for name, q in zip(('bottom', 'top', '-y', '+y', '-x', '+x'),
+                           ((0, 2, 3, 1), (4, 5, 7, 6), (0, 1, 5, 4), (2, 6, 7, 3), (0, 4, 6, 2), (1, 3, 7, 5))):
+            if name not in skip: self.face([P[i] for i in q], m)
     def obj(self):
         bmesh.ops.remove_doubles(self.bm, verts=self.bm.verts, dist=1e-4)
         me = bpy.data.meshes.new(self.name)
@@ -333,8 +335,10 @@ def build_ground():
         for sx in (-1, 1):
             x0, x1 = GOAL_W + 1.6, A + 0.2
             gb.box(Vector((sx * (x0 + x1) / 2, sy * (y0 + y1) / 2, 2.0)), (x1 - x0, y1 - y0, 4.0), M['podium'])
-        # goal housing round the goal interior (its roof shows through the glass)
-        gb.box(Vector((0, sy * (Y + 0.05 + (GOAL_BACK + 1.5 - Y) / 2), 3.75)), (2 * (GOAL_W + 1.6), GOAL_BACK + 1.5 - Y - 0.1, 7.5), M['podium'])
+        # goal housing round the goal interior (its roof shows through the glass). Open at the front:
+        # the back wall closes it round the goal mouth, and the goal must stay see-through
+        gb.box(Vector((0, sy * (Y + 0.05 + (GOAL_BACK + 1.5 - Y) / 2), 3.75)), (2 * (GOAL_W + 1.6), GOAL_BACK + 1.5 - Y - 0.1, 7.5), M['podium'],
+               skip=('bottom', '-y' if sy > 0 else '+y'))
         z = 7.45
         gb.face([Vector((-GOAL_W - 1.6, sy * (Y + 0.04), z - 0.25)), Vector((GOAL_W + 1.6, sy * (Y + 0.04), z - 0.25)),
                  Vector((GOAL_W + 1.6, sy * (Y + 0.04), z)), Vector((-GOAL_W - 1.6, sy * (Y + 0.04), z))][::(-sy)],
@@ -425,10 +429,15 @@ def board_mounts(shell):
     clean = [P[0]]
     for p in P[1:]:
         if (p - clean[-1]).length > 0.02: clean.append(p)
+    # the goal mouth is open: the wall either side of it is collinear, but no board may span the gap
+    def across_mouth(p, q):
+        m = (p + q) / 2
+        return abs(m.y) > Y - 0.5 and abs(m.x) < GOAL_W + 0.3
     runs, i, n = [], 0, len(clean)
     while i < n - 1:
+        if across_mouth(clean[i], clean[i + 1]): i += 1; continue
         j = i + 1
-        while j + 1 < n:
+        while j + 1 < n and not across_mouth(clean[j], clean[j + 1]):
             a, b = clean[i], clean[j + 1]; dd = (b - a).normalized()
             if all(((q - a) - dd * (q - a).dot(dd)).length < 0.004 for q in clean[i:j + 2]): j += 1
             else: break

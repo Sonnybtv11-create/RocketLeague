@@ -93,6 +93,7 @@ export function createEnvironment(ctx) {
     const q = QUALITY[name] || QUALITY.high;
     lighting.setQuality(name, q);
     turf.setQuality(name);
+    shell.setQuality(name);
     screens.setQuality(name);
     stadium.setCrowd(q.crowd ?? 1);
     const detailLvl = name === 'low' ? 0 : (name === 'medium' ? 1 : 2);
