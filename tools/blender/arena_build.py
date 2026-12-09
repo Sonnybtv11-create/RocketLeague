@@ -421,8 +421,14 @@ def ribbon_mounts(ring_d, z0, z1, tag):
 
 
 def board_mounts(shell):
-    """LED boards in the wall's board band, on every straight run of the real wall (from the shell)."""
+    """LED boards all round the wall's board band (from the real wall's section). Mounts are flat, so
+    the band is split into chords that stay within BOARD_TOL of the wall: long straight runs become
+    ~11 m panels with a 0.3 m gap (each shows whole ads), and the curved corners become short chords
+    butted together (`curve_NN`, the screens draw them as one continuous band). Never across a goal
+    mouth."""
+    BOARD_TOL, PANEL = 0.03, 11.0
     zc = sum(BOARD_BAND) / 2
+    h = BOARD_BAND[1] - BOARD_BAND[0] - 0.12
     P = [Vector((p.x, p.y, zc)) for l in SS.section(shell, zc) for p in l]
     P = [p for p in P if not (abs(p.y) > Y + 0.02)]           # not inside the goals
     P.sort(key=lambda p: math.atan2(p.y, p.x) % (2 * math.pi))
@@ -433,29 +439,40 @@ def board_mounts(shell):
     def across_mouth(p, q):
         m = (p + q) / 2
         return abs(m.y) > Y - 0.5 and abs(m.x) < GOAL_W + 0.3
-    runs, i, n = [], 0, len(clean)
+    def flat(i, j):
+        a, b = clean[i], clean[j]
+        dd = (b - a).normalized()
+        return all(((q - a) - dd * (q - a).dot(dd)).length < BOARD_TOL for q in clean[i:j + 1])
+    n = len(clean)
+    # closed loop: start just after a goal mouth so no chord wraps across one
+    start = next(i for i in range(n) if across_mouth(clean[i], clean[(i + 1) % n])) + 1
+    order = clean[start:] + clean[:start]
+    clean = order
+    chords, i = [], 0
     while i < n - 1:
         if across_mouth(clean[i], clean[i + 1]): i += 1; continue
         j = i + 1
-        while j + 1 < n and not across_mouth(clean[j], clean[j + 1]):
-            a, b = clean[i], clean[j + 1]; dd = (b - a).normalized()
-            if all(((q - a) - dd * (q - a).dot(dd)).length < 0.004 for q in clean[i:j + 2]): j += 1
-            else: break
-        if (clean[j] - clean[i]).length > 5.0: runs.append((clean[i], clean[j]))
+        while j + 1 < n and not across_mouth(clean[j], clean[j + 1]) and flat(i, j + 1): j += 1
+        chords.append((clean[i], clean[j]))
         i = j
-    k = 0
-    for a, b in runs:
+    kp = kc = 0
+    for a, b in chords:
         L = (b - a).length
+        if L < 0.6: continue
         dd = (b - a).normalized()
         nrm = Vector((-dd.y, dd.x, 0))
         if nrm.dot(-(a + b)) < 0: nrm = -nrm
-        cnt = max(1, round(L / 11.0)); seg = L / cnt
-        for s in range(cnt):
-            k += 1
-            c = a + dd * (seg * (s + 0.5))
-            mount('board', f'wall_{k:02d}', Vector((c.x, c.y, zc)) - nrm * 0.003, nrm, Vector((0, 0, 1)),
-                  seg - 0.3, BOARD_BAND[1] - BOARD_BAND[0] - 0.12)
-    return runs
+        if L >= 4.0:
+            cnt = max(1, round(L / PANEL)); seg = L / cnt
+            for s in range(cnt):
+                kp += 1
+                c = a + dd * (seg * (s + 0.5))
+                mount('board', f'wall_{kp:02d}', Vector((c.x, c.y, zc)) - nrm * 0.003, nrm, Vector((0, 0, 1)), seg - 0.3, h)
+        else:
+            kc += 1
+            c = (a + b) / 2
+            mount('board', f'curve_{kc:02d}', Vector((c.x, c.y, zc)) - nrm * 0.003, nrm, Vector((0, 0, 1)), L - 0.02, h)
+    return chords
 
 
 def build_screens(shell, rings):

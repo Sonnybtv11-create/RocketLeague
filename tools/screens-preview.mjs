@@ -1,16 +1,20 @@
 // Renders arena-screen content in Node, LED-for-LED, to PNG sheets: no browser needed. For designing
 // and reviewing content programs (src/render/screens/programs.js).
 //
-//   node tools/screens-preview.mjs <program> [--team=0|1] [--t=0,0.2,1] [--dots=3] [--out=shots/screens]
+//   node tools/screens-preview.mjs <program> [--team=0|1] [--t=0,0.2,1] [--dots=3] [--theme=dfh] [--tag=hatTrick] [--out=shots/screens]
 //   node tools/screens-preview.mjs fonts          font + icon sheet
+//   node tools/screens-preview.mjs ads            every sponsor of the theme on every shape
 //
-// One sheet per program: a row per time, each row shows the jumbo, a tower, a ribbon and a board at
-// the temporary stadium sizes (both team variants of the loop kinds). --dots=N draws each LED as an
-// N x N cell with a dark gap, like a close-up of the panel.
+// One sheet per program: a row per time, each row shows the jumbo, a tower, a ribbon (both team
+// variants), a corner band and both ad slots of a board panel, at the DFH stadium's sizes.
+// Programs: the director's ids plus freeplay / overtime / final (live variants). --dots=N draws
+// each LED as an N x N cell with a dark gap, like a close-up of the panel.
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { ContentSurface } from '../src/render/screens/content.js';
+import { resolveTheme } from '../src/render/screens/themes/index.js';
+import { drawAd } from '../src/render/screens/ads.js';
 import { sampleData, FORCE_LOOP } from '../src/render/screens/director.js';
 import { Surface } from '../src/render/screens/raster.js';
 import { SMALL, MEDIUM, LARGE, DISPLAY } from '../src/render/screens/fonts.js';
@@ -59,8 +63,32 @@ class Canvas {
   }
 }
 
-// the temporary stadium's native sizes (ribbons: one loop tile of the lower ring)
-const SIZES = { jumbo: [800, 450], tower: [120, 450], ribbon: [1024, 60], board: [533, 80] };
+// the DFH stadium's native sizes (ribbons and bands: one loop tile; board: a panel)
+const SIZES = { jumbo: [640, 360], tower: [120, 450], ribbon: [1024, 90], band: [1024, 59], board: [666, 59] };
+const theme = resolveTheme(opt('theme', undefined));
+
+if (prog === 'ads') {
+  const T = theme;
+  const shapes = [[666, 59], [640, 360], [120, 450]];
+  const tt = Number(opt('at', 3));
+  const C = new Canvas(666 + 8 + 640 + 8 + 120 + 8, T.sponsors.length * 458);
+  T.sponsors.forEach((sp, i) => {
+    let x = 0;
+    for (const [w, h] of shapes) {
+      const S = new Surface(w, h);
+      drawAd({ S, W: w, H: h, T }, sp, 0, 0, w, h, tt);
+      C.blit(S, 0, 0, w, h, x, i * 458, 1);
+      x += w + 8;
+    }
+    const S2 = new Surface(666, 59 * 5);
+    [0.15, 0.3, 0.5, 0.8].forEach((t, k) => { S2.view(0, k * 59, 666, 59); drawAd({ S: S2, W: 666, H: 59, T }, sp, 0, 0, 666, 59, t); S2.resetView(); });
+    C.blit(S2, 0, 0, 666, 59 * 4, 0, i * 458 + 70, 1);
+  });
+  const f = path.join(outDir, `ads-${T.id}.png`);
+  writePNG(f, C.w, C.h, C.d);
+  console.log('wrote', f);
+  process.exit(0);
+}
 
 if (prog === 'fonts') {
   const S = new Surface(900, 420);
@@ -84,9 +112,9 @@ if (prog === 'fonts') {
 }
 
 const ts = opt('t', null) ? opt('t').split(',').map(Number) : (() => { const L = FORCE_LOOP[prog] || 4; return Array.from({ length: 6 }, (_, i) => +(i * L / 6).toFixed(2)); })();
-const dataFn = sampleData(prog, team);
-const id = prog === 'freeplay' ? 'attract' : prog;
-const surf = Object.fromEntries(Object.entries(SIZES).map(([k, [w, h]]) => [k, new ContentSurface(k, w, h, { zones: k === 'jumbo' ? 2 : 1 })]));
+const dataFn = sampleData(prog, team, opt('tag', null));
+const id = prog === 'freeplay' ? 'attract' : prog === 'overtime' || prog === 'final' ? 'live' : prog;
+const surf = Object.fromEntries(Object.entries(SIZES).map(([k, [w, h]]) => [k, new ContentSurface(k, w, h, { zones: k === 'jumbo' ? 2 : 1, slots: k === 'board' ? 2 : 1, theme })]));
 
 const only = opt('kind', null);
 if (only) {
@@ -105,21 +133,21 @@ if (only) {
   process.exit(0);
 }
 const n = dots;
-const rowH = (400 + 8 + 2 * 50 + 4 + 2 * 80 + 16) * n;
-const C = new Canvas((640 + 8 + 100 + 8 + 1024) * n + 16, rowH * ts.length);
+const rowH = 460 * n;
+const C = new Canvas((640 + 8 + 120 + 8 + 1024) * n + 16, rowH * ts.length);
 ts.forEach((t, r) => {
   const st = { id, t, data: dataFn(t), epoch: r };
   const y0 = r * rowH;
   for (const k of Object.keys(surf)) surf[k].step(st, 1, true);
   C.blit(surf.jumbo.S, 0, 0, 640, 360, 0, y0, n);
-  C.blit(surf.jumbo.S, 0, 360, 640, 360, 0, y0 + 360 * n + 4, 1); // orange-end variant, small
-  C.blit(surf.tower.S, 0, 0, 100, 400, (640 + 8) * n, y0, n);
-  const rx = (640 + 8 + 100 + 8) * n;
-  C.blit(surf.ribbon.S, 0, 0, 1024, 100, rx, y0, n);
-  C.blit(surf.board.S, 0, 0, 533, 160, rx, y0 + (100 + 8) * n, n);
-  C.blit(surf.board.S, 0, 0, 491, 160, rx + 533 * n + 4, y0 + (100 + 8) * n, n); // loop wrap check
+  C.blit(surf.tower.S, 0, 0, 120, 450, (640 + 8) * n, y0, n);
+  const rx = (640 + 8 + 120 + 8) * n;
+  C.blit(surf.ribbon.S, 0, 0, 1024, 180, rx, y0, n);                    // ribbon: blue / orange variants
+  C.blit(surf.band.S, 0, 0, 1024, 59, rx, y0 + 188 * n, n);             // corner band
+  C.blit(surf.board.S, 0, 0, 666, 59, rx, y0 + 255 * n, n);             // board panel, slot 0
+  C.blit(surf.board.S, 0, 118, 666, 59, rx, y0 + 322 * n, n);           // board panel, slot 1
   const fx = surf.ribbon.fx;
-  console.log(`t=${t}: jumbo key ${surf.jumbo.fx.key}  ribbon scroll ${fx.scroll} split ${fx.split} flash ${(fx.flash || 0).toFixed(2)} sweep ${fx.sweep ? JSON.stringify(fx.sweep) : '-'}  jumbo avg ${surf.jumbo.mean(0).map((v) => v.toFixed(2))}`);
+  console.log(`t=${t}: jumbo key ${surf.jumbo.fx.key}  ribbon scroll ${fx.scroll} split ${fx.split} flash ${(fx.flash || 0).toFixed(2)} sweep ${fx.sweep ? JSON.stringify(fx.sweep) : '-'}`);
 });
 const file = path.join(outDir, `${prog}${opt('team', null) !== null ? '-' + team : ''}.png`);
 writePNG(file, C.w, C.h, C.d);

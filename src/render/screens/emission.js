@@ -124,8 +124,8 @@ export function createEmission(ctx, root, displays) {
         out[0] = _a[0] * (1 - f) + _b[0] * f; out[1] = _a[1] * (1 - f) + _b[1] * f; out[2] = _a[2] * (1 - f) + _b[2] * f;
       } else cs.mean(0, out);
     } else if (zone >= 0) {
-      const a = cs.avg[d.variant][zone]; out[0] = a[0]; out[1] = a[1]; out[2] = a[2];
-    } else cs.mean(d.variant, out);
+      const a = cs.avg[d.row][zone]; out[0] = a[0]; out[1] = a[1]; out[2] = a[2];
+    } else cs.mean(d.row, out);
     // goal sweep: the share of this display already behind the front shows the team colour
     const sw = d.surface.sweep;
     if (sw && sw.mix > 0 && d.kindDef.light === 'ring') {

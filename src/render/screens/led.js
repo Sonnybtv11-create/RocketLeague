@@ -15,7 +15,7 @@ export const MAX_TILE = 1024;  // LEDs per axis per tile (contract §2)
 
 const VERT = /* glsl */`
 attribute vec2 aLed;
-attribute vec4 aMap;      // x content phase (LEDs), y variant (-1 = per-LED split), z display height (LEDs), w content scale
+attribute vec4 aMap;      // x content phase (LEDs), y content row (-1 = per-LED team split), z display height (LEDs), w content scale
 attribute vec3 aOrigin;   // world position of LED (0,0)'s outer corner (bottom left as seen from the front)
 attribute vec3 aStepU;    // world step per LED along the display's right
 attribute vec3 aStepV;    // world step per LED along the display's up
@@ -40,7 +40,8 @@ void main() {
 
 const FRAG = /* glsl */`
 uniform sampler2D uTex;
-uniform vec2 uTexSize;     // surface size in LEDs (W, 2 x row height)
+uniform vec2 uTexSize;     // surface size in LEDs (W, rows x row height)
+uniform float uRowH;       // LEDs per content row (one row per team variant x ad slot)
 uniform float uScroll;     // loop kinds: content offset in LEDs (integer)
 uniform float uSplit;      // 1: per-LED team-half variant (loop kinds)
 uniform vec4 uSweep;       // xy: direction (render x, z) of the goal scored in; z: front angle (rad); w: mix
@@ -63,7 +64,7 @@ void main() {
   // this LED's centre in world space: everything below steps LED by LED
   vec3 cw = vOrigin + vStepU * (cell.x + 0.5) + vStepV * (cell.y + 0.5);
   float variant = vMap.y >= 0.0 ? vMap.y : (uSplit > 0.5 ? step(0.0, cw.z) : 0.0);
-  float rowH = uTexSize.y * 0.5;
+  float rowH = uRowH;
   vec2 led = vLed / vMap.w;
   vec2 c = vec2(led.x + vMap.x + uScroll, (vMap.z / vMap.w - led.y) + variant * rowH);
   vec3 col = textureGrad(uTex, c / uTexSize, dFdx(led) / uTexSize, dFdy(led) / uTexSize).rgb;
@@ -103,11 +104,12 @@ void main() {
   #include <fog_fragment>
 }`;
 
-export function createLedMaterial({ texture, texW, texH, emitter }) {
+export function createLedMaterial({ texture, texW, texH, rowH = texH / 2, emitter }) {
   const m = new THREE.ShaderMaterial({
     uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, {
       uTex: { value: null },
       uTexSize: { value: new THREE.Vector2(texW, texH) },
+      uRowH: { value: rowH },
       uScroll: { value: 0 },
       uSplit: { value: 0 },
       uSweep: { value: new THREE.Vector4(0, 1, 0, 0) },
@@ -171,7 +173,7 @@ export function buildDisplayGeometry(displays) {
           P.copy(O).addScaledVector(U, lx).addScaledVector(V, ly);
           pos.push(P.x, P.y, P.z);
           led.push(lx, ly);
-          map.push(d.phase, d.variant, d.H, d.scale);
+          map.push(d.phase, d.row, d.H, d.scale);
           org.push(O.x, O.y, O.z); su.push(U.x, U.y, U.z); sv.push(V.x, V.y, V.z);
         }
         idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
