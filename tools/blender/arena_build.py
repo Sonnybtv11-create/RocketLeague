@@ -47,12 +47,15 @@ BOARD_BAND = (3.05, 4.05)                # LED board band on the solid lower wal
 A, B, R = 45.0, 64.5, 20.0
 CORNER_SEGS = 10                          # chords per corner quarter (flat fascias for ribbon mounts)
 # cross-section: distance d out from the inner edge, height z
-FRONT_TOP = 5.1                           # top of the stand front (ribbon 4.0..4.95)
-LOWER = dict(d0=0.9, z0=5.3, rows=16, depth=0.86, rise=0.40)
-CONC = dict(d=15.6, z1=14.6)              # concourse fascia (ribbon on it)
-UPPER = dict(d0=16.4, z0=14.9, rows=22, depth=0.82, rise=0.50)
-BACK_D, BACK_TOP = 35.0, 29.5
-ROOF = dict(d_front=13.0, z_front=33.0, d_back=38.0, z_back=35.5, thick=1.6)
+# The ribbons fill their fascias, so they read from the pitch: the front one (1.8 m) clears the solid
+# lower wall in front of it, the concourse one is 2.5 m, the roof edge one 2.3 m.
+FRONT_RIB = (4.8, 6.6)                    # stand front ribbon
+FRONT_TOP = 6.85                          # top of the stand front
+LOWER = dict(d0=0.9, z0=7.05, rows=16, depth=0.86, rise=0.40)
+CONC = dict(d=15.6, z1=16.6)              # concourse fascia (ribbon from just above the walkway to near the top)
+UPPER = dict(d0=16.4, z0=16.9, rows=22, depth=0.82, rise=0.50)
+BACK_D, BACK_TOP = 35.0, 31.0
+ROOF = dict(d_front=13.0, z_front=35.0, d_back=38.0, z_back=37.5, thick=2.8)
 SEAT_W = 0.56
 
 random.seed(7)
@@ -202,10 +205,10 @@ def section_colour(p):
 def build_stands(seats):
     st = Builder('stands')
     # stand front: from the ground to FRONT_TOP, a dark band (the front ribbon) near the top
-    g = [bowl_ring(0, z) for z in (0.0, 3.9, 4.0, 4.95, FRONT_TOP)]
+    g = [bowl_ring(0, z) for z in (0.0, FRONT_RIB[0] - 0.1, FRONT_RIB[0], FRONT_RIB[1], FRONT_TOP)]
     for (r0, r1), m in zip(zip(g, g[1:]), (M['podium'], M['steel'], M['bezel'], M['steel'])):
         st.quad_strip(pts(r0), pts(r1), m)
-    rings = {'front': (0.0, 4.0, 4.95)}
+    rings = {'front': (0.0, FRONT_RIB[0], FRONT_RIB[1])}
     st.quad_strip(pts(g[-1]), pts(bowl_ring(LOWER['d0'], FRONT_TOP)), M['concrete'])
 
     def tier(T, name, z_start):
@@ -229,10 +232,10 @@ def build_stands(seats):
     # walkway, then the concourse fascia (the mid ribbon)
     w = bowl_ring(CONC['d'], z)
     st.quad_strip(pts(bowl_ring(d, z)), pts(w), M['concrete'])
-    c = [w] + [bowl_ring(CONC['d'], zz) for zz in (z + 0.25, z + 0.35, z + 1.45, CONC['z1'])]
+    c = [w] + [bowl_ring(CONC['d'], zz) for zz in (z + 0.25, z + 0.35, CONC['z1'] - 0.3, CONC['z1'])]
     for (r0, r1), m in zip(zip(c, c[1:]), (M['dark'], M['steel'], M['bezel'], M['steel'])):
         st.quad_strip(pts(r0), pts(r1), m)
-    rings['mid'] = (CONC['d'], z + 0.35, z + 1.45)
+    rings['mid'] = (CONC['d'], z + 0.35, CONC['z1'] - 0.3)
     st.quad_strip(pts(c[-1]), pts(bowl_ring(UPPER['d0'], CONC['z1'])), M['concrete'])
     d, z = tier(UPPER, 'upper', CONC['z1'])
     # back walkway + back wall up under the roof, and a plain outer face down to the ground
@@ -276,7 +279,7 @@ def build_roof():
     rf.quad_strip(pts(bowl_ring(df, zf)), pts(bowl_ring(db, zb)), M['roof'])                     # membrane
     rf.quad_strip(pts(bowl_ring(db, zb - th * 0.6)), pts(bowl_ring(df, zf - th)), M['roof_under'])
     # front edge: white LED line, the roof ribbon's bezel band, steel cap
-    e = [bowl_ring(df, z) for z in (zf - th, zf - th + 0.1, zf - 0.2, zf)]
+    e = [bowl_ring(df, z) for z in (zf - th, zf - th + 0.15, zf - 0.3, zf)]
     for (r0, r1), m in zip(zip(e, e[1:]), (M['glow_white'], M['bezel'], M['steel'])):
         rf.quad_strip(pts(r0), pts(r1), m)
     rf.quad_strip(pts(bowl_ring(db, zb)), pts(bowl_ring(db, zb - th * 0.6)), M['steel'])
@@ -475,7 +478,7 @@ def build_screens(shell, rings):
         beam(hs, Vector((cc.x, cc.y, 0)) + dirn * 0.6, Vector((cc.x, cc.y, FRONT_TOP + 0.6)) + dirn * 0.6, 1.2, Vector((-dirn.y, dirn.x, 0)), M['steel_dark'])
     for tag, (d, z0, z1) in rings.items():
         ribbon_mounts(d, z0, z1, tag)
-    ribbon_mounts(ROOF['d_front'], ROOF['z_front'] - ROOF['thick'] + 0.1, ROOF['z_front'] - 0.2, 'roof')
+    ribbon_mounts(ROOF['d_front'], ROOF['z_front'] - ROOF['thick'] + 0.15, ROOF['z_front'] - 0.3, 'roof')
     board_mounts(shell)
     return hs.obj()
 
@@ -484,10 +487,13 @@ def build_screens(shell, rings):
 def crowd_light(seats, objs, sun_dir):
     """Per seat: sun visibility (0/1 from the head) and sky visibility (fraction of 16 upward rays)."""
     verts, polys = [], []
+    see_through = {'shell.glass', 'shell.goal_net', 'shell.ceiling'}   # as in the bake
     for o in objs:
         M4 = o.matrix_world; base = len(verts)
+        mats = [m.name if m else '' for m in o.data.materials]
         verts += [M4 @ v.co for v in o.data.vertices]
-        polys += [[base + i for i in p.vertices] for p in o.data.polygons]
+        polys += [[base + i for i in p.vertices] for p in o.data.polygons
+                  if not (mats and mats[p.material_index] in see_through)]
     tree = BVHTree.FromPolygons(verts, polys, epsilon=0.0)
     dirs = []
     for k in range(16):
@@ -628,7 +634,7 @@ def setup_bake_scene(preset, shell, samples):
     print('bake: sky strength', round(strength, 4))
     # the glass and the goal nets don't block light in the bake
     for m in shell.data.materials:
-        if m.name in ('shell.glass', 'shell.goal_net'):
+        if m.name in ('shell.glass', 'shell.goal_net', 'shell.ceiling'):
             m.use_nodes = True
             t = m.node_tree; t.nodes.clear()
             tr = t.nodes.new('ShaderNodeBsdfTransparent'); o = t.nodes.new('ShaderNodeOutputMaterial')

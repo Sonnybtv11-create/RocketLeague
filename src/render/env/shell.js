@@ -12,7 +12,10 @@
 //               along the foot of the ramp and one under the board band, a dark band where the LED
 //               boards hang (SHELL_BOARD_BAND; the screens system draws the boards' content), a
 //               brushed rim with a team LED line on top
-//   glass       the force-field glass above: big faint hexes with team-tinted edges
+//   glass       the force-field glass above: a lightly blue-tinted, see-through surface (more opaque
+//               at grazing angles, like real glass) with big hexes whose team-tinted edges glow
+//               brightest just above the solid wall and fade towards the top
+//   ceiling     the same force field overhead, much fainter, so the glass doesn't stop dead at the top
 //   goal_*      dark goal interior: team-lit floor grid, side panels with light strips, hex net roof
 //               and back
 import * as THREE from 'three';
@@ -25,14 +28,20 @@ export const SHELL_Z_GLASS_M = SHELL_Z_GLASS;
 export const SHELL_BOARD_BAND = [3.05, 4.05];
 
 export const SHELL_STYLE = {
-  panel: 0x9aa1ad,        // wall panel base colour (sRGB)
-  panelDark: 0x2a2f38,    // panel seams / ramp perforation
-  band: 0x0d0f13,         // board band
-  rim: 0x8d939c,          // rim along the top of the solid wall
-  ledFoot: 2.2,           // emissive strength of the LED line along the foot of the ramp
-  ledTop: 3.0,            // LED lines under the board band and on the rim
-  glassHex: 5.2,          // hex size of the glass (m, flat to flat)
-  glassLine: 0.5,         // emissive strength of the glass hex edges
+  panel: 0x566176,        // wall panel base colour (sRGB): dark blue-grey steel
+  panelDark: 0x161b24,    // panel seams / ramp perforation
+  band: 0x0b0d11,         // board band
+  rim: 0xaab2bf,          // brushed rim along the top of the solid wall
+  ledFoot: 2.6,           // emissive strength of the LED line along the foot of the ramp
+  ledTop: 3.2,            // LED lines under the board band and on the rim
+  rampWash: 0.07,         // team-coloured light washing up the ramp from its foot
+  glassTint: 0x22324a,    // glass body colour (what it tints the stands behind it towards)
+  glassAlpha: 0.13,       // glass opacity seen head-on
+  glassFresnel: 0.5,      // extra opacity at grazing angles
+  glassHex: 4.6,          // hex size of the glass (m, flat to flat)
+  glassLine: 1.0,         // emissive strength of the glass hex edges (just above the wall)
+  glassGlow: 0.35,        // team glow on the glass just above the solid wall
+  ceilingFade: 0.6,       // the ceiling's share of the glass's opacity and lines
 };
 
 const GLSL_COMMON = /* glsl */`
@@ -73,13 +82,14 @@ function wallMaterial(preset, st) {
     uBlue: { value: blue }, uOrange: { value: orange },
     uLed: { value: new THREE.Vector2(st.ledFoot, st.ledTop).multiplyScalar(preset.emissive ?? 1) },
     uBand0: { value: SHELL_BOARD_BAND[0] }, uBand1: { value: SHELL_BOARD_BAND[1] }, uTop: { value: SHELL_Z_GLASS },
+    uWash: { value: st.rampWash * (preset.emissive ?? 1) },
   };
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, u);
     addVaryings(sh);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
-        uniform vec3 uPanel, uSeam, uBand, uRim, uBlue, uOrange; uniform vec2 uLed; uniform float uBand0, uBand1, uTop;`)
+        uniform vec3 uPanel, uSeam, uBand, uRim, uBlue, uOrange; uniform vec2 uLed; uniform float uBand0, uBand1, uTop, uWash;`)
       .replace('#include <map_fragment>', `#include <map_fragment>
         float h = vShellW.y;                              // height above the pitch (m)
         float along = vShellUv.x;                         // metres along the wall
@@ -106,9 +116,10 @@ function wallMaterial(preset, st) {
         float ledBand = aaLine(abs(h - (uBand0 - 0.09)), 0.03);
         float ledRim = aaLine(abs(h - (uTop - 0.08)), 0.025);
         vec3 shellEmis = team * (ledFoot * uLed.x + (ledBand + ledRim) * uLed.y);
+        shellEmis += team * uWash * ramp * (1.0 - smoothstep(-2.6, -0.6, prof));   // team light up the ramp
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0), clamp(ledFoot + ledBand + ledRim, 0.0, 1.0) * 0.6);
-        float shellRough = mix(0.42, 0.3, rim) + seam * 0.2;
-        float shellMetal = mix(0.25, 0.6, rim + band * 0.5);`)
+        float shellRough = mix(0.36, 0.28, rim) + seam * 0.2 + perf * 0.15;
+        float shellMetal = mix(0.45, 0.7, rim + band * 0.5);`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = shellRough;')
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = shellMetal;')
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance = shellEmis;');
@@ -117,30 +128,42 @@ function wallMaterial(preset, st) {
   return m;
 }
 
-function glassMaterial(preset, st) {
+function glassMaterial(preset, st, ceiling = false) {
   const [blue, orange] = teamColors();
+  const E = preset.emissive ?? 1;
   const m = new THREE.MeshStandardMaterial({
-    color: 0xffffff, roughness: 0.08, metalness: 0.0, transparent: true, depthWrite: false, side: THREE.DoubleSide,
-    envMapIntensity: 0.55, emissive: 0xffffff, forceSinglePass: true, blending: THREE.AdditiveBlending,
+    color: 0xffffff, roughness: 0.06, metalness: 0.0, transparent: true, depthWrite: false, side: THREE.DoubleSide,
+    envMapIntensity: 1.0, emissive: 0xffffff, forceSinglePass: true,
   });
-  m.name = 'shell.glass';
-  const u = { uBlue: { value: blue }, uOrange: { value: orange }, uHex: { value: st.glassHex }, uLine: { value: st.glassLine * (preset.emissive ?? 1) } };
+  m.name = ceiling ? 'shell.ceiling' : 'shell.glass';
+  const k = ceiling ? st.ceilingFade : 1;
+  const u = {
+    uBlue: { value: blue }, uOrange: { value: orange }, uTint: { value: new THREE.Color(st.glassTint) },
+    uHex: { value: st.glassHex }, uLine: { value: st.glassLine * E * k }, uGlow: { value: ceiling ? 0 : st.glassGlow * E },
+    uAlpha: { value: new THREE.Vector2(st.glassAlpha * k, st.glassFresnel * k) }, uTop: { value: SHELL_Z_GLASS },
+  };
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, u);
     addVaryings(sh);
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform vec3 uBlue, uOrange; uniform float uHex, uLine;')
+      .replace('#include <common>', '#include <common>\nuniform vec3 uBlue, uOrange, uTint; uniform float uHex, uLine, uGlow, uTop; uniform vec2 uAlpha;')
       .replace('#include <map_fragment>', `#include <map_fragment>
         vec3 team = vShellW.z > 0.0 ? uOrange : uBlue;
         float e = hexEdge(vShellUv / uHex);
-        float line = aaLine(e, 0.006);
-        float near = aaLine(e, 0.05) * 0.25;
-        // fade the hexes out high up: a faint field, strongest just above the solid wall
-        float fade = mix(1.0, 0.35, smoothstep(5.0, 18.0, vShellW.y));
-        // additive: the glass only adds light (reflections + glowing hex edges), never darkens
-        diffuseColor.rgb = vec3(0.0);
-        diffuseColor.a = 1.0;
-        vec3 shellEmis = mix(team, vec3(0.8, 0.9, 1.0), 0.35) * (line + near * 0.35) * uLine * fade;`)
+        // at least ~0.8 px wide far away (dimmer as it widens, so the field doesn't brighten with
+        // distance): thin lines that never break up into dashes or vanish
+        float fw = fwidth(e), lw = max(0.008, fw * 0.8);
+        float line = (1.0 - smoothstep(lw - fw, lw + fw, e)) * sqrt(0.008 / lw) + aaLine(e, 0.05) * 0.12;
+        float above = max(vShellW.y - uTop, 0.0);          // height above the solid wall (m)
+        // lines: brightest just above the wall, a faint field higher up; the glow hugs the wall top
+        float lines = line * uLine * mix(1.0, 0.4, smoothstep(0.0, 12.0, above));
+        float glow = uGlow * exp(-above / 1.8);
+        // glass is more opaque at grazing angles (Fresnel), so it reads as a surface, not a hole
+        vec3 gN = normalize(cross(dFdx(vShellW), dFdy(vShellW)));
+        float fres = pow(1.0 - abs(dot(gN, normalize(cameraPosition - vShellW))), 4.0);
+        diffuseColor.rgb = uTint;
+        diffuseColor.a = clamp(uAlpha.x + uAlpha.y * fres + lines * 0.9 + glow * 0.4, 0.0, 1.0);
+        vec3 shellEmis = mix(team, vec3(0.85, 0.92, 1.0), 0.4) * lines + team * glow;`)
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance = shellEmis;');
   };
   m.customProgramCacheKey = () => 'tp-shell-glass';
@@ -203,12 +226,18 @@ export function createShell(ctx, preset, style = {}) {
   const glass = add('glass', glassMaterial(preset, st), { receive: false, order: 3 });
   const lineFull = glass.material.userData.line.value;
   for (const part of ['goal_floor', 'goal_side', 'goal_net']) add(part, goalMaterial(preset, part));
+  const ceiling = geo.ceiling ? add('ceiling', glassMaterial(preset, st, true), { receive: false, order: 3 }) : null;
+  const ceilFull = ceiling ? ceiling.material.userData.line.value : 0;
   return {
     object3d: group,
     floorGeometry: geo.pitch,
     // Low has no bloom or AA pass and tone-maps per material, so the additive hex edges read about
     // twice as bright and harsh there: draw them fainter
-    setQuality(name) { glass.material.userData.line.value = lineFull * (name === 'low' ? 0.5 : 1); },
+    setQuality(name) {
+      const k = name === 'low' ? 0.5 : 1;
+      glass.material.userData.line.value = lineFull * k;
+      if (ceiling) ceiling.material.userData.line.value = ceilFull * k;
+    },
     dispose() { for (const d of disposables) d.dispose && d.dispose(); },
   };
 }

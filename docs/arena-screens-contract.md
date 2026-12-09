@@ -36,7 +36,7 @@ tell the other side.
 | kind | what it is | typical size | pixel pitch |
 |---|---|---|---|
 | `jumbo` | big video board: score, replays, goal celebrations | 12–20 m wide, ~16:9 | 2.5 cm |
-| `ribbon` | long, thin LED band on stand fascias and around tiers | 0.6–1.5 m tall, any length | 2.0 cm |
+| `ribbon` | long, thin LED band on stand fascias and around tiers | 0.6–2.6 m tall, any length | 2.0 cm |
 | `board` | pitch-side or goal-side LED advertising board | 0.8–1.2 m tall, 4–12 m long | 1.5 cm |
 | `tower` | vertical or pillar display (corners, entrances) | 1–3 m wide, 4–12 m tall | 2.0 cm |
 
@@ -77,8 +77,9 @@ moving or removing lights never recompiles materials. A light shows while it hol
   `createScreens(ctx, mounts)` from `src/render/screens/`, which returns
   `{ update(dt, matchView, events), setQuality(name), dispose() }`.
 - The DFH stadium's mounts: 2 jumbos (one per end, 16 × 9 m), 138 ribbons (every tier fascia and
-  the roof edge, one flat chord per facet of the bowl), 25 boards (the wall's board band, on the
-  straight runs of the real Soccar wall) and 4 corner towers. The temporary mounts the screens
-  system tested on are deleted.
+  the roof edge, one flat chord per facet of the bowl), 19 boards (the wall's board band, on the
+  straight runs of the real Soccar wall, never across a goal mouth) and 4 corner towers. The
+  ribbons fill their fascias: about 1.8 m on the stand front, 2.5 m on the concourse and 2.3 m on
+  the roof edge. The temporary mounts the screens system tested on are deleted.
 - Whichever branch merges second does the integration and rebuilds `index.html`. Never merge the
   generated `index.html` by hand.

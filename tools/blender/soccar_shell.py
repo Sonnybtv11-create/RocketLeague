@@ -16,7 +16,9 @@
 #   pitch       the field floor, |y| <= 51.2 m (the turf; uv = field coords)
 #   wall        the solid lower wall: floor ramps and walls up to Z_GLASS (uv: u = metres along the
 #               wall from the middle of the orange-side wall... see wall_uv(), v = height)
-#   glass       the walls above Z_GLASS and the upper ramps (the game draws no ceiling, like RL)
+#   glass       the walls above Z_GLASS and the upper ramps
+#   ceiling     the flat ceiling (20.48 m) the upper ramps curve into: drawn as a faint force field,
+#               so the glass doesn't stop dead at the top
 #   goal_floor  the floor inside each goal
 #   goal_side   the goal's side walls and rounded edges
 #   goal_net    the goal's roof and back (net/grate)
@@ -184,7 +186,6 @@ def build_shell():
     bm = bmesh.new()
     nkeep = 0
     for f, k in zip(raw['faces'], raw['pid']):
-        if PIECE_NAMES[k] == 'ceiling': continue        # Rocket League doesn't draw the ceiling
         tri = [raw['verts'][i] for i in f]
         n = (tri[1] - tri[0]).cross(tri[2] - tri[0])
         if n.length < 1e-12: continue
@@ -260,7 +261,7 @@ def section(obj, z, faces_filter=None):
 
 
 # ------------------------------------------------------------------ standard parts
-PARTS = ['pitch', 'wall', 'glass', 'goal_floor', 'goal_side', 'goal_net']
+PARTS = ['pitch', 'wall', 'glass', 'goal_floor', 'goal_side', 'goal_net', 'ceiling']
 UV_SCALE = 150          # meshpack uvq for the shell: uv in metres, up to 436 m
 UV_V0 = 4.0             # wall v = height + UV_V0 (the floor ramp runs to v = UV_V0 - 2.56 at the pitch)
 SMOOTH_ANGLE = 35       # degrees: sharper edges keep split normals
@@ -269,7 +270,7 @@ SMOOTH_ANGLE = 35       # degrees: sharper edges keep split normals
 def _part_material(name):
     m = bpy.data.materials.get('shell.' + name) or bpy.data.materials.new('shell.' + name)
     col = {'pitch': (0.15, 0.3, 0.1), 'wall': (0.6, 0.62, 0.66), 'glass': (0.6, 0.75, 0.9), 'goal_floor': (0.05, 0.05, 0.06),
-           'goal_side': (0.1, 0.11, 0.13), 'goal_net': (0.25, 0.27, 0.3)}[name]
+           'goal_side': (0.1, 0.11, 0.13), 'goal_net': (0.25, 0.27, 0.3), 'ceiling': (0.6, 0.75, 0.9)}[name]
     m.diffuse_color = (*col, 1)
     return m
 
@@ -307,6 +308,8 @@ def classify(c, n):
     if abs(c.y) > Y + 0.02 and abs(c.x) < GOAL_W + 0.3 and c.z < 7.0:
         back = n.y * (1 if c.y > 0 else -1) < -0.5        # faces back out towards the pitch
         return 'goal_net' if (n.z < -0.5 or back) else 'goal_side'
+    if c.z > H - 0.05 and n.z < -0.999:
+        return 'ceiling'
     return 'wall' if c.z < Z_GLASS else 'glass'
 
 
@@ -401,7 +404,7 @@ def export_shell(objs, path):
 // decodeMesh(SOCCAR_SHELL_META, SOCCAR_SHELL_B64) (render/meshpack.js, blenderAxes) gives slots
 // {', '.join(PARTS)}.
 // uv: pitch = field uv (x -4096..4096, y -5120..5120 uu -> 0..1); wall/glass = (metres along the wall
-// from the middle of the +x side wall, height + {UV_V0} m); goal parts = box-projected metres + 60.
+// from the middle of the +x side wall, height + {UV_V0} m); goal parts and ceiling = box-projected metres + 60.
 export const SHELL_Z_GLASS = {Z_GLASS};
 // the pitch's boundary (floor meets ramps; goal lines), sim uu [x0, y0, x1, y1, ...], counter-clockwise
 export const SHELL_PITCH_OUTLINE = {json.dumps(pitch_outline(objs[0]))};

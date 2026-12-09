@@ -31,7 +31,7 @@ three.js, so the tests and `tools/screens-preview.mjs` run in Node.
 |---|---|---|---|---|---|
 | `jumbo` | 12–20 m wide, ~16:9 | 2.5 cm | 0.52, 0.55 | 1.8 | own point light(s) |
 | `tower` | 1–3 m × 4–12 m | 2.0 cm | 0.56, 0.50 | 1.8 | ring |
-| `ribbon` | 0.6–1.5 m tall, any length | 2.0 cm | 0.56, 0.50 | 1.8 | ring |
+| `ribbon` | 0.6–2.6 m tall, any length | 2.0 cm | 0.56, 0.50 | 1.8 | ring |
 | `board` | 0.8–1.2 m × 4–12 m | 1.5 cm | 0.62, 0.45 | 1.6 | ring |
 
 - **Resolution** = `round(size / pitch)` per axis. Every screen of a kind has the same physical LED
