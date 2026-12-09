@@ -116,6 +116,14 @@ export function makeFieldTextures(renderer) {
   });
   function norm(v) { const l = Math.hypot(v[0], v[1]) || 1; return [v[0] / l, v[1] / l]; }
   const ringPath = (d, path = new Path2D()) => { inset(d).forEach((p, k) => (k ? path.lineTo(p[0], p[1]) : path.moveTo(p[0], p[1]))); path.closePath(); return path; };
+  // every painted line or spot is also recorded here (path, width or null = filled, clip), so the
+  // paint mask below marks exactly where paint covers the grass: the turf grows blades everywhere
+  // else, team-coloured turf included
+  const paint = [];
+  const strokeP = (path, w, col, clip = null) => { g.save(); if (clip) g.clip(clip); line(w, col); g.stroke(path); g.restore(); paint.push([path, w, clip]); };
+  const fillP = (path, col) => { g.fillStyle = col; g.fill(path); paint.push([path, null, null]); };
+  const pathOf = (pts, close) => { const q = new Path2D(); pts.forEach((p, i) => (i ? q.lineTo(p[0], p[1]) : q.moveTo(p[0], p[1]))); if (close) q.closePath(); return q; };
+  const circle = (x, y, r) => { const q = new Path2D(); q.arc(x, y, r, 0, Math.PI * 2); return q; };
   const BORDER = 150;                 // the white border line runs this far in from the floor's edge
   const ZONE = 3000;                  // team end zones: |y| beyond this
   const BOX = { hx: 2150, depth: 1350 };
@@ -123,12 +131,12 @@ export function makeFieldTextures(renderer) {
   // --- team end zones: chevron stripes pointing at the goal, a goal box, a team line across
   for (const team of [0, 1]) {
     const s = team === 0 ? -1 : 1;
-    const paint = TEAM_PAINT[team], light = TEAM_CSS_LIGHT[team];
+    const teamPaint = TEAM_PAINT[team], light = TEAM_CSS_LIGHT[team];
     g.save();
     g.clip(ringPath(BORDER));
     g.beginPath(); g.rect(-X, s > 0 ? ZONE : -Y, 2 * X, Y - ZONE); g.clip();
     // chevrons: bands of constant s*y + |x|
-    g.fillStyle = paint; g.globalAlpha = 0.8;
+    g.fillStyle = teamPaint; g.globalAlpha = 0.8;
     for (let v = ZONE - 2600; v < Y + X; v += 720) {
       const va = v, vb = v + 340;
       poly([[-X, s * (va - X)], [0, s * va], [X, s * (va - X)], [X, s * (vb - X)], [0, s * vb], [-X, s * (vb - X)]], true);
@@ -139,29 +147,27 @@ export function makeFieldTextures(renderer) {
     g.fillStyle = team ? '#c85f12' : '#1c45a6'; g.globalAlpha = 0.82;
     g.fillRect(-BOX.hx, s > 0 ? Y - BOX.depth : -Y, 2 * BOX.hx, BOX.depth);
     g.globalAlpha = 1;
-    line(40, light); g.strokeRect(-BOX.hx + 20, s > 0 ? Y - BOX.depth + 20 : -Y - 40, 2 * BOX.hx - 40, BOX.depth + 20);
     g.restore();
+    const box = new Path2D(); box.rect(-BOX.hx + 20, s > 0 ? Y - BOX.depth + 20 : -Y - 40, 2 * BOX.hx - 40, BOX.depth + 20);
+    strokeP(box, 40, light, ringPath(BORDER));
     // team line across the pitch at the zone's edge
-    g.save(); g.clip(ringPath(BORDER));
-    line(46, light); poly([[-X, s * ZONE], [X, s * ZONE]]); g.stroke();
-    g.restore();
+    strokeP(pathOf([[-X, s * ZONE], [X, s * ZONE]]), 46, light, ringPath(BORDER));
   }
 
   // --- white markings: border, midline, centre circle and spot
-  line(36); g.stroke(ringPath(BORDER));
-  g.save(); g.clip(ringPath(BORDER));
-  line(36); poly([[-X, 0], [X, 0]]); g.stroke();
-  g.restore();
-  line(32); g.beginPath(); g.arc(0, 0, 940, 0, Math.PI * 2); g.stroke();
-  g.fillStyle = 'rgba(255,255,255,0.92)'; g.beginPath(); g.arc(0, 0, 46, 0, Math.PI * 2); g.fill();
-  // pad markings
+  const WHITE = 'rgba(255,255,255,0.92)';
+  strokeP(ringPath(BORDER), 36, WHITE);
+  strokeP(pathOf([[-X, 0], [X, 0]]), 36, WHITE, ringPath(BORDER));
+  strokeP(circle(0, 0, 940), 32, WHITE);
+  fillP(circle(0, 0, 46), WHITE);
+  // pad markings (the dark discs are shaded turf, not paint)
   for (const p of BOOST_PADS_SMALL) {
-    g.fillStyle = 'rgba(20,40,20,0.18)'; g.beginPath(); g.arc(p[0], p[1], 125, 0, Math.PI * 2); g.fill();
-    line(10, 'rgba(255,255,255,0.45)'); g.beginPath(); g.arc(p[0], p[1], 125, 0, Math.PI * 2); g.stroke();
+    g.fillStyle = 'rgba(20,40,20,0.18)'; g.fill(circle(p[0], p[1], 125));
+    strokeP(circle(p[0], p[1], 125), 10, 'rgba(255,255,255,0.45)');
   }
   for (const p of BOOST_PADS_BIG) {
-    g.fillStyle = 'rgba(30,30,20,0.35)'; g.beginPath(); g.arc(p[0], p[1], 260, 0, Math.PI * 2); g.fill();
-    line(18, 'rgba(255,214,90,0.75)'); g.beginPath(); g.arc(p[0], p[1], 260, 0, Math.PI * 2); g.stroke();
+    g.fillStyle = 'rgba(30,30,20,0.35)'; g.fill(circle(p[0], p[1], 260));
+    strokeP(circle(p[0], p[1], 260), 18, 'rgba(255,214,90,0.75)');
   }
 
   // --- turf mask (canvas, 16 uu / px): 1 where the pitch is turf (Rocket League paints its markings
@@ -177,6 +183,19 @@ export function makeFieldTextures(renderer) {
     m.fillStyle = '#000';
     for (const p of BOOST_PADS_SMALL) { m.beginPath(); m.arc(p[0], p[1], 92, 0, Math.PI * 2); m.fill(); }
     for (const p of BOOST_PADS_BIG) { m.beginPath(); m.arc(p[0], p[1], 186, 0, Math.PI * 2); m.fill(); }
+  }
+  // --- paint mask (same grid): 1 on turf (green or team-coloured), 0 where paint covers the blades
+  const pk = canvas(MW, MH);
+  {
+    const m = pk.g;
+    m.setTransform(1 / MPX, 0, 0, -1 / MPX, MW / 2, MH / 2);
+    m.fillStyle = '#fff'; m.fillRect(-X, -Y, 2 * X, 2 * Y);
+    m.strokeStyle = '#000'; m.fillStyle = '#000'; m.lineCap = 'butt'; m.lineJoin = 'round';
+    for (const [path, w, clip] of paint) {
+      m.save(); if (clip) m.clip(clip);
+      if (w === null) m.fill(path); else { m.lineWidth = w; m.stroke(path); }
+      m.restore();
+    }
   }
 
   // --- lighting bake: a gentle falloff towards the ends, and occlusion where the pitch meets the
@@ -201,5 +220,5 @@ export function makeFieldTextures(renderer) {
   hg.setTransform(1 / HPX, 0, 0, -1 / HPX, HW / 2, HHh / 2);
   strokeProfile(hg, ringPath(BORDER), 40, 150);
   const bumpMap = heightTexture(hm.c, renderer, false);
-  return { map, bumpMap, turfMask: mk.c };
+  return { map, bumpMap, turfMask: mk.c, paintMask: pk.c };
 }

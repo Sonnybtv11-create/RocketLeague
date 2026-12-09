@@ -6436,18 +6436,43 @@ function makeFieldTextures(renderer2) {
     path.closePath();
     return path;
   };
+  const paint = [];
+  const strokeP = (path, w, col, clip = null) => {
+    g.save();
+    if (clip) g.clip(clip);
+    line(w, col);
+    g.stroke(path);
+    g.restore();
+    paint.push([path, w, clip]);
+  };
+  const fillP = (path, col) => {
+    g.fillStyle = col;
+    g.fill(path);
+    paint.push([path, null, null]);
+  };
+  const pathOf = (pts, close) => {
+    const q = new Path2D();
+    pts.forEach((p, i) => i ? q.lineTo(p[0], p[1]) : q.moveTo(p[0], p[1]));
+    if (close) q.closePath();
+    return q;
+  };
+  const circle = (x, y, r) => {
+    const q = new Path2D();
+    q.arc(x, y, r, 0, Math.PI * 2);
+    return q;
+  };
   const BORDER = 150;
   const ZONE = 3e3;
   const BOX = { hx: 2150, depth: 1350 };
   for (const team2 of [0, 1]) {
     const s2 = team2 === 0 ? -1 : 1;
-    const paint = TEAM_PAINT[team2], light2 = TEAM_CSS_LIGHT[team2];
+    const teamPaint = TEAM_PAINT[team2], light2 = TEAM_CSS_LIGHT[team2];
     g.save();
     g.clip(ringPath(BORDER));
     g.beginPath();
     g.rect(-X2, s2 > 0 ? ZONE : -Y2, 2 * X2, Y2 - ZONE);
     g.clip();
-    g.fillStyle = paint;
+    g.fillStyle = teamPaint;
     g.globalAlpha = 0.8;
     for (let v = ZONE - 2600; v < Y2 + X2; v += 720) {
       const va = v, vb = v + 340;
@@ -6459,51 +6484,26 @@ function makeFieldTextures(renderer2) {
     g.globalAlpha = 0.82;
     g.fillRect(-BOX.hx, s2 > 0 ? Y2 - BOX.depth : -Y2, 2 * BOX.hx, BOX.depth);
     g.globalAlpha = 1;
-    line(40, light2);
-    g.strokeRect(-BOX.hx + 20, s2 > 0 ? Y2 - BOX.depth + 20 : -Y2 - 40, 2 * BOX.hx - 40, BOX.depth + 20);
     g.restore();
-    g.save();
-    g.clip(ringPath(BORDER));
-    line(46, light2);
-    poly([[-X2, s2 * ZONE], [X2, s2 * ZONE]]);
-    g.stroke();
-    g.restore();
+    const box = new Path2D();
+    box.rect(-BOX.hx + 20, s2 > 0 ? Y2 - BOX.depth + 20 : -Y2 - 40, 2 * BOX.hx - 40, BOX.depth + 20);
+    strokeP(box, 40, light2, ringPath(BORDER));
+    strokeP(pathOf([[-X2, s2 * ZONE], [X2, s2 * ZONE]]), 46, light2, ringPath(BORDER));
   }
-  line(36);
-  g.stroke(ringPath(BORDER));
-  g.save();
-  g.clip(ringPath(BORDER));
-  line(36);
-  poly([[-X2, 0], [X2, 0]]);
-  g.stroke();
-  g.restore();
-  line(32);
-  g.beginPath();
-  g.arc(0, 0, 940, 0, Math.PI * 2);
-  g.stroke();
-  g.fillStyle = "rgba(255,255,255,0.92)";
-  g.beginPath();
-  g.arc(0, 0, 46, 0, Math.PI * 2);
-  g.fill();
+  const WHITE = "rgba(255,255,255,0.92)";
+  strokeP(ringPath(BORDER), 36, WHITE);
+  strokeP(pathOf([[-X2, 0], [X2, 0]]), 36, WHITE, ringPath(BORDER));
+  strokeP(circle(0, 0, 940), 32, WHITE);
+  fillP(circle(0, 0, 46), WHITE);
   for (const p of PAD_LOCS_SMALL) {
     g.fillStyle = "rgba(20,40,20,0.18)";
-    g.beginPath();
-    g.arc(p[0], p[1], 125, 0, Math.PI * 2);
-    g.fill();
-    line(10, "rgba(255,255,255,0.45)");
-    g.beginPath();
-    g.arc(p[0], p[1], 125, 0, Math.PI * 2);
-    g.stroke();
+    g.fill(circle(p[0], p[1], 125));
+    strokeP(circle(p[0], p[1], 125), 10, "rgba(255,255,255,0.45)");
   }
   for (const p of PAD_LOCS_BIG) {
     g.fillStyle = "rgba(30,30,20,0.35)";
-    g.beginPath();
-    g.arc(p[0], p[1], 260, 0, Math.PI * 2);
-    g.fill();
-    line(18, "rgba(255,214,90,0.75)");
-    g.beginPath();
-    g.arc(p[0], p[1], 260, 0, Math.PI * 2);
-    g.stroke();
+    g.fill(circle(p[0], p[1], 260));
+    strokeP(circle(p[0], p[1], 260), 18, "rgba(255,214,90,0.75)");
   }
   const MPX = 16, MW = W * PX / MPX, MH = Hh * PX / MPX;
   const mk2 = canvas(MW, MH);
@@ -6526,6 +6526,27 @@ function makeFieldTextures(renderer2) {
       m.fill();
     }
   }
+  const pk = canvas(MW, MH);
+  {
+    const m = pk.g;
+    m.setTransform(1 / MPX, 0, 0, -1 / MPX, MW / 2, MH / 2);
+    m.fillStyle = "#fff";
+    m.fillRect(-X2, -Y2, 2 * X2, 2 * Y2);
+    m.strokeStyle = "#000";
+    m.fillStyle = "#000";
+    m.lineCap = "butt";
+    m.lineJoin = "round";
+    for (const [path, w, clip] of paint) {
+      m.save();
+      if (clip) m.clip(clip);
+      if (w === null) m.fill(path);
+      else {
+        m.lineWidth = w;
+        m.stroke(path);
+      }
+      m.restore();
+    }
+  }
   g.setTransform(1, 0, 0, 1, 0, 0);
   g.globalCompositeOperation = "multiply";
   const fall = g.createRadialGradient(W / 2, Hh / 2, Hh * 0.12, W / 2, Hh / 2, Hh * 0.62);
@@ -6546,7 +6567,7 @@ function makeFieldTextures(renderer2) {
   hg.setTransform(1 / HPX, 0, 0, -1 / HPX, HW / 2, HHh / 2);
   strokeProfile(hg, ringPath(BORDER), 40, 150);
   const bumpMap = heightTexture(hm.c, renderer2, false);
-  return { map, bumpMap, turfMask: mk2.c };
+  return { map, bumpMap, turfMask: mk2.c, paintMask: pk.c };
 }
 
 // src/render/env/turf.js
@@ -6645,9 +6666,10 @@ function makeBladeMap() {
   tex.needsUpdate = true;
   return tex;
 }
-function makeTurfField(maskCanvas) {
+function makeTurfField(maskCanvas, paintCanvas) {
   const W = maskCanvas.width, H4 = maskCanvas.height;
   const m = maskCanvas.getContext("2d").getImageData(0, 0, W, H4).data;
+  const pm = paintCanvas ? paintCanvas.getContext("2d").getImageData(0, 0, W, H4).data : null;
   const R = rng(911);
   const a = periodicNoise(R, 9, 2, 9), b = periodicNoise(R, 9, 2, 9);
   const per = MACRO_TILE * 100 / 16;
@@ -6657,7 +6679,7 @@ function makeTurfField(maskCanvas) {
     data[i] = m[j];
     data[i + 1] = Math.round(a(x / per, y / per) * 255);
     data[i + 2] = Math.round(b(x / per, y / per) * 255);
-    data[i + 3] = 255;
+    data[i + 3] = pm ? pm[j] : 255;
   }
   const tex = new THREE5.DataTexture(data, W, H4, THREE5.RGBAFormat, THREE5.UnsignedByteType);
   tex.magFilter = THREE5.LinearFilter;
@@ -6677,10 +6699,8 @@ uniform vec3 uTurfSheen;     // grazing-angle sheen colour (times the sky's brig
 uniform vec4 uTurfA;         // x tint variation, y wrap, z translucency, w mow-stripe sheen
 uniform vec4 uTurfB;         // x graze lift, y normal strength, z sheen strength, w paint contrast
 uniform float uFloorLift;    // flat floor: thatch level between blades (0 = bare roots)
-// 1 on turf, 0 on paint: green relative to brightness (turf >= 0.3, white paint and its blended
-// edges < 0.1; an absolute margin would count bright, slightly green-tinted paint as grass)
-float turfPaintFree(vec3 c) { return smoothstep(0.1, 0.2, (c.g - max(c.r, c.b)) / max(c.g, 1e-4)); }
-float turfGreen(vec3 c) { return smoothstep(0.015, 0.05, c.g - max(c.r, c.b)) * turfPaintFree(c); }
+// 1 on turf, 0 on paint
+// (from the field's paint mask, turfField().w: team-coloured turf counts as turf)
 // blade height the flat floor shows for a blade-map texel: matted thatch between the blades, and at
 // grazing angles the blades in front hide the ground, so you see their upper halves. The 3D grass
 // fades into exactly this, so there is no edge where it ends.
@@ -6713,16 +6733,16 @@ float turfCover(vec4 b, float hs, float lay, vec2 tpx, vec2 tpy) {
   float aa = hs * (abs(dot(slope, tpx)) + abs(dot(slope, tpy))) + 0.01;
   return clamp((b.r * hs - lay) / aa + 0.5, 0.0, 1.0);
 }
-// x: turf amount (0 off the pitch), y: clump height, z: tint
-vec3 turfField(vec2 fuv) {
-  vec3 f = texture2D(uTurfField, fuv).rgb;
+// x: turf amount (0 off the pitch), y: clump height, z: tint, w: paint-free (0 under painted lines)
+vec4 turfField(vec2 fuv) {
+  vec4 f = texture2D(uTurfField, fuv);
   f.x = smoothstep(0.1, 0.9, f.x);
+  f.w = smoothstep(0.3, 0.7, f.w);
   if (fuv.x <= 0.0 || fuv.x >= 1.0 || fuv.y <= 0.0 || fuv.y >= 1.0) f.x = 0.0;
   return f;
 }
 // colour of turf at blade height fraction h (0 root .. 1 tip) under pitch paint 'paint'
-vec3 turfAlbedo(vec3 paint, float h, float id, float tint) {
-  float green = turfGreen(paint);
+vec3 turfAlbedo(vec3 paint, float h, float id, float tint, float green) {
   vec3 t = mix(uTurfRoot, uTurfTip, smoothstep(0.0, 0.8, h));
   t *= 1.0 + uTurfA.x * ((id - 0.5) * 1.4 + (tint - 0.5) * 0.8) * (0.4 + 0.6 * h);
   // yellower tips on some blades, bluer roots: the hue shift of real turf
@@ -6816,7 +6836,7 @@ function turfUniforms(preset, blade, field) {
 function createTurf(ctx2, { field, preset, floorGeometry, maxAniso }) {
   const { renderer: renderer2 } = ctx2;
   const blade = makeBladeMap();
-  const tfield = makeTurfField(field.turfMask);
+  const tfield = makeTurfField(field.turfMask, field.paintMask);
   blade.anisotropy = maxAniso;
   const U2 = turfUniforms(preset, blade, tfield);
   if (typeof window !== "undefined") window.__turf = U2;
@@ -6825,7 +6845,7 @@ function createTurf(ctx2, { field, preset, floorGeometry, maxAniso }) {
     Object.assign(sh.uniforms, U2);
     sh.fragmentShader = sh.fragmentShader.replace("void main() {", TURF_PARS + "\nvoid main() {").replace("#include <map_fragment>", `#include <map_fragment>
       vec2 tW = vec2((vMapUv.x - 0.5) * ${(2 * X3 / 100).toFixed(4)}, (vMapUv.y - 0.5) * ${(2 * Y3 / 100).toFixed(4)});
-      vec3 tF = turfField(vMapUv);
+      vec4 tF = turfField(vMapUv);
       float tM = tF.x;
       vec3 tPaint = diffuseColor.rgb;`).replace("#include <lights_physical_fragment>", "if (tM < 0.999) {\n#include <lights_physical_fragment>").replace("#include <lights_fragment_end>", "#include <lights_fragment_end>\n}").replace("#include <opaque_fragment>", `
       if (tM > 0.001) {
@@ -6833,7 +6853,7 @@ function createTurf(ctx2, { field, preset, floorGeometry, maxAniso }) {
         vec2 buv = turfBladeUV(tW, sgn);
         vec4 b = texture2D(uBlade, buv, 1.0);   // one mip blurrier than the shells: no blade-scale sparkle on a flat floor
         float h = turfFloorH(b.r, tF.y, vec3(tW.x, 0.0, tW.y));
-        vec3 tc = turfLight(turfAlbedo(tPaint, h, b.a, tF.z), turfNormal(b.gb * 0.6 + 0.2, sgn), h, sgn);
+        vec3 tc = turfLight(turfAlbedo(tPaint, h, b.a, tF.z, tF.w), turfNormal(b.gb * 0.6 + 0.2, sgn), h, sgn);
         outgoingLight = mix(outgoingLight, tc, tM);
       }
       #include <opaque_fragment>`);
@@ -6850,7 +6870,7 @@ function createTurf(ctx2, { field, preset, floorGeometry, maxAniso }) {
       vLayer = instanceMatrix[3][1] * ${(1 / GRASS_H).toFixed(4)};
       vMapUv = vec2(vTurfW.x * ${(100 / (2 * X3)).toFixed(8)} + 0.5, vTurfW.z * ${(100 / (2 * Y3)).toFixed(8)} + 0.5);`);
     let fs = sh.fragmentShader.replace("void main() {", "varying vec3 vTurfW;\nvarying float vLayer;\nuniform float uShellLift;\nuniform vec4 uFade;\nuniform float uAlphaCut;\nuniform float uLayerStep;\n" + TURF_PARS + "\nvoid main() {").replace("#include <clipping_planes_fragment>", `#include <clipping_planes_fragment>
-      vec3 tF = turfField(vMapUv);
+      vec4 tF = turfField(vMapUv);
       float sgn;
       vec2 buv = turfBladeUV(vTurfW.xz, sgn);
       // blade footprint on screen: shrink the blades into the floor before they get sub-pixel
@@ -6881,7 +6901,7 @@ function createTurf(ctx2, { field, preset, floorGeometry, maxAniso }) {
       if (cov < uAlphaCut) discard;
       // no blades on painted lines and pad rings, so the paint stays crisp (tested only where a blade
       // covers the pixel: most fragments are gone by now; map_fragment's fetch of the same texel is cached)
-      float pf = turfPaintFree(texture2D(map, vMapUv).rgb);
+      float pf = tF.w;
       if (pf < 0.999) { hs *= pf; cov = turfCover(b, hs, lay, tpx, tpy); if (cov < uAlphaCut) discard; }
       float h = clamp(lay / max(hs, 1e-3), 0.0, 1.0);
       // towards the end of the patch the blades take on the floor's look (tone and softer normals),
@@ -6893,7 +6913,7 @@ function createTurf(ctx2, { field, preset, floorGeometry, maxAniso }) {
     const a = fs.indexOf("#include <lights_physical_fragment>");
     const bIdx = fs.indexOf("#include <opaque_fragment>");
     fs = fs.slice(0, a) + `
-      vec3 outgoingLight = turfLight(turfAlbedo(diffuseColor.rgb, h, b.a, tF.z), turfNormal(bgb, sgn), h, sgn);
+      vec3 outgoingLight = turfLight(turfAlbedo(diffuseColor.rgb, h, b.a, tF.z, tF.w), turfNormal(bgb, sgn), h, sgn);
       ` + fs.slice(bIdx);
     sh.fragmentShader = fs;
   };

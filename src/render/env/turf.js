@@ -127,9 +127,12 @@ function makeBladeMap() {
 //   R  turf amount (from the field texture's turf mask: 0 on aprons, concrete, platform, pad plates)
 //   G  large-scale clump height variation, B  large-scale tint variation (breaks up the blade map's
 //      repetition; the field is unique, so this never repeats)
-function makeTurfField(maskCanvas) {
+//   A  paint-free (from the paint mask: 0 under painted lines and rings). Team-coloured turf is
+//      turf, so it grows blades in its own colour.
+function makeTurfField(maskCanvas, paintCanvas) {
   const W = maskCanvas.width, H = maskCanvas.height;
   const m = maskCanvas.getContext('2d').getImageData(0, 0, W, H).data;
+  const pm = paintCanvas ? paintCanvas.getContext('2d').getImageData(0, 0, W, H).data : null;
   const R = rng(911);
   const a = periodicNoise(R, 9, 2, 9), b = periodicNoise(R, 9, 2, 9);
   const per = MACRO_TILE * 100 / 16;   // noise period in texels
@@ -139,7 +142,7 @@ function makeTurfField(maskCanvas) {
     data[i] = m[j];
     data[i + 1] = Math.round(a(x / per, y / per) * 255);
     data[i + 2] = Math.round(b(x / per, y / per) * 255);
-    data[i + 3] = 255;
+    data[i + 3] = pm ? pm[j] : 255;
   }
   const tex = new THREE.DataTexture(data, W, H, THREE.RGBAFormat, THREE.UnsignedByteType);
   tex.magFilter = THREE.LinearFilter;
@@ -161,10 +164,8 @@ uniform vec3 uTurfSheen;     // grazing-angle sheen colour (times the sky's brig
 uniform vec4 uTurfA;         // x tint variation, y wrap, z translucency, w mow-stripe sheen
 uniform vec4 uTurfB;         // x graze lift, y normal strength, z sheen strength, w paint contrast
 uniform float uFloorLift;    // flat floor: thatch level between blades (0 = bare roots)
-// 1 on turf, 0 on paint: green relative to brightness (turf >= 0.3, white paint and its blended
-// edges < 0.1; an absolute margin would count bright, slightly green-tinted paint as grass)
-float turfPaintFree(vec3 c) { return smoothstep(0.1, 0.2, (c.g - max(c.r, c.b)) / max(c.g, 1e-4)); }
-float turfGreen(vec3 c) { return smoothstep(0.015, 0.05, c.g - max(c.r, c.b)) * turfPaintFree(c); }
+// 1 on turf, 0 on paint
+// (from the field's paint mask, turfField().w: team-coloured turf counts as turf)
 // blade height the flat floor shows for a blade-map texel: matted thatch between the blades, and at
 // grazing angles the blades in front hide the ground, so you see their upper halves. The 3D grass
 // fades into exactly this, so there is no edge where it ends.
@@ -197,16 +198,16 @@ float turfCover(vec4 b, float hs, float lay, vec2 tpx, vec2 tpy) {
   float aa = hs * (abs(dot(slope, tpx)) + abs(dot(slope, tpy))) + 0.01;
   return clamp((b.r * hs - lay) / aa + 0.5, 0.0, 1.0);
 }
-// x: turf amount (0 off the pitch), y: clump height, z: tint
-vec3 turfField(vec2 fuv) {
-  vec3 f = texture2D(uTurfField, fuv).rgb;
+// x: turf amount (0 off the pitch), y: clump height, z: tint, w: paint-free (0 under painted lines)
+vec4 turfField(vec2 fuv) {
+  vec4 f = texture2D(uTurfField, fuv);
   f.x = smoothstep(0.1, 0.9, f.x);
+  f.w = smoothstep(0.3, 0.7, f.w);
   if (fuv.x <= 0.0 || fuv.x >= 1.0 || fuv.y <= 0.0 || fuv.y >= 1.0) f.x = 0.0;
   return f;
 }
 // colour of turf at blade height fraction h (0 root .. 1 tip) under pitch paint 'paint'
-vec3 turfAlbedo(vec3 paint, float h, float id, float tint) {
-  float green = turfGreen(paint);
+vec3 turfAlbedo(vec3 paint, float h, float id, float tint, float green) {
   vec3 t = mix(uTurfRoot, uTurfTip, smoothstep(0.0, 0.8, h));
   t *= 1.0 + uTurfA.x * ((id - 0.5) * 1.4 + (tint - 0.5) * 0.8) * (0.4 + 0.6 * h);
   // yellower tips on some blades, bluer roots: the hue shift of real turf
@@ -303,7 +304,7 @@ function turfUniforms(preset, blade, field) {
 export function createTurf(ctx, { field, preset, floorGeometry, maxAniso }) {
   const { renderer } = ctx;
   const blade = makeBladeMap();
-  const tfield = makeTurfField(field.turfMask);
+  const tfield = makeTurfField(field.turfMask, field.paintMask);
   blade.anisotropy = maxAniso;
   const U = turfUniforms(preset, blade, tfield);
   if (typeof window !== 'undefined') window.__turf = U;   // dev hook: live-tune the turf look (window.__turfLayers(n, sub) below)
@@ -316,7 +317,7 @@ export function createTurf(ctx, { field, preset, floorGeometry, maxAniso }) {
       .replace('void main() {', TURF_PARS + '\nvoid main() {')
       .replace('#include <map_fragment>', `#include <map_fragment>
       vec2 tW = vec2((vMapUv.x - 0.5) * ${(2 * X / 100).toFixed(4)}, (vMapUv.y - 0.5) * ${(2 * Y / 100).toFixed(4)});
-      vec3 tF = turfField(vMapUv);
+      vec4 tF = turfField(vMapUv);
       float tM = tF.x;
       vec3 tPaint = diffuseColor.rgb;`)
       // the full PBR path only where there is something other than turf (aprons, concrete, platform)
@@ -328,7 +329,7 @@ export function createTurf(ctx, { field, preset, floorGeometry, maxAniso }) {
         vec2 buv = turfBladeUV(tW, sgn);
         vec4 b = texture2D(uBlade, buv, 1.0);   // one mip blurrier than the shells: no blade-scale sparkle on a flat floor
         float h = turfFloorH(b.r, tF.y, vec3(tW.x, 0.0, tW.y));
-        vec3 tc = turfLight(turfAlbedo(tPaint, h, b.a, tF.z), turfNormal(b.gb * 0.6 + 0.2, sgn), h, sgn);
+        vec3 tc = turfLight(turfAlbedo(tPaint, h, b.a, tF.z, tF.w), turfNormal(b.gb * 0.6 + 0.2, sgn), h, sgn);
         outgoingLight = mix(outgoingLight, tc, tM);
       }
       #include <opaque_fragment>`);
@@ -352,7 +353,7 @@ export function createTurf(ctx, { field, preset, floorGeometry, maxAniso }) {
       .replace('void main() {', 'varying vec3 vTurfW;\nvarying float vLayer;\nuniform float uShellLift;\nuniform vec4 uFade;\nuniform float uAlphaCut;\nuniform float uLayerStep;\n' + TURF_PARS + '\nvoid main() {')
       // coverage first, before any other texture fetch: most shell fragments are thrown away
       .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
-      vec3 tF = turfField(vMapUv);
+      vec4 tF = turfField(vMapUv);
       float sgn;
       vec2 buv = turfBladeUV(vTurfW.xz, sgn);
       // blade footprint on screen: shrink the blades into the floor before they get sub-pixel
@@ -383,7 +384,7 @@ export function createTurf(ctx, { field, preset, floorGeometry, maxAniso }) {
       if (cov < uAlphaCut) discard;
       // no blades on painted lines and pad rings, so the paint stays crisp (tested only where a blade
       // covers the pixel: most fragments are gone by now; map_fragment's fetch of the same texel is cached)
-      float pf = turfPaintFree(texture2D(map, vMapUv).rgb);
+      float pf = tF.w;
       if (pf < 0.999) { hs *= pf; cov = turfCover(b, hs, lay, tpx, tpy); if (cov < uAlphaCut) discard; }
       float h = clamp(lay / max(hs, 1e-3), 0.0, 1.0);
       // towards the end of the patch the blades take on the floor's look (tone and softer normals),
@@ -397,7 +398,7 @@ export function createTurf(ctx, { field, preset, floorGeometry, maxAniso }) {
     const a = fs.indexOf('#include <lights_physical_fragment>');
     const bIdx = fs.indexOf('#include <opaque_fragment>');
     fs = fs.slice(0, a) + `
-      vec3 outgoingLight = turfLight(turfAlbedo(diffuseColor.rgb, h, b.a, tF.z), turfNormal(bgb, sgn), h, sgn);
+      vec3 outgoingLight = turfLight(turfAlbedo(diffuseColor.rgb, h, b.a, tF.z, tF.w), turfNormal(bgb, sgn), h, sgn);
       ` + fs.slice(bIdx);
     sh.fragmentShader = fs;
   };
