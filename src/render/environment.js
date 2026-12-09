@@ -13,7 +13,8 @@ import { ARENA_PARAMS } from '../sim/arena.js';
 import { createShell } from './env/shell.js';
 import { makeFieldTextures } from './env/textures.js';
 import { createTurf } from './env/turf.js';
-import { createSky, createScenery } from './env/sky.js';
+import { createSky } from './env/sky.js';
+import { createScenery } from './env/scenery.js';
 import { createPads } from './env/pads.js';
 import { createGoals } from './env/goals.js';
 import { createStadium } from './env/stadium.js';
@@ -77,9 +78,8 @@ export function createEnvironment(ctx) {
   const sky = createSky(preset, discDir, 1800);
   track(sky.geometry); track(sky.material);
   root.add(sky);
-  const scenery = createScenery(preset);
-  track(scenery.geometry); track(scenery.material);
-  root.add(scenery);
+  const scenery = createScenery(ctx, preset);   // terrain, city (env/scenery.js)
+  root.add(scenery.object3d);
 
   // ------------------------------------------------------------ lighting (preset driven)
   const lighting = createLighting(ctx, preset, { root, arenaHalfX: X * S, arenaHalfZ: (Y + GD) * S });
@@ -121,13 +121,14 @@ export function createEnvironment(ctx) {
       if (view) pads.update(view, dt);
       screens.update(dt, view ? view.match : null, events);
       stadium.update(view, dt, ctx.camera);
+      scenery.update(dt);
       lighting.update(ctx.camera);
       turf.update(ctx.camera);
     },
     setQuality,
     setGrass,
     dispose() {
-      pads.dispose(); goals.dispose(); stadium.dispose(); shell.dispose(); screens.dispose();
+      pads.dispose(); goals.dispose(); stadium.dispose(); shell.dispose(); screens.dispose(); scenery.dispose();
       for (const d of disposables) d.dispose && d.dispose();
       turf.dispose();
       lighting.dispose();

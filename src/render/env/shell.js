@@ -21,6 +21,7 @@
 import * as THREE from 'three';
 import { TEAM_COLORS } from '../../contracts.js';
 import { decodeMesh } from '../meshpack.js';
+import { detailTexture, detailTile } from './detail.js';
 import { SOCCAR_SHELL_META, SOCCAR_SHELL_B64, SHELL_Z_GLASS, SHELL_UV_V0 } from './soccarShell.js';
 
 export const SHELL_Z_GLASS_M = SHELL_Z_GLASS;
@@ -83,13 +84,15 @@ function wallMaterial(preset, st) {
     uLed: { value: new THREE.Vector2(st.ledFoot, st.ledTop).multiplyScalar(preset.emissive ?? 1) },
     uBand0: { value: SHELL_BOARD_BAND[0] }, uBand1: { value: SHELL_BOARD_BAND[1] }, uTop: { value: SHELL_Z_GLASS },
     uWash: { value: st.rampWash * (preset.emissive ?? 1) },
+    uPlates: { value: detailTexture('plates') }, uPlatesTile: { value: detailTile('plates') },
   };
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, u);
     addVaryings(sh);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
-        uniform vec3 uPanel, uSeam, uBand, uRim, uBlue, uOrange; uniform vec2 uLed; uniform float uBand0, uBand1, uTop, uWash;`)
+        uniform vec3 uPanel, uSeam, uBand, uRim, uBlue, uOrange; uniform vec2 uLed; uniform float uBand0, uBand1, uTop, uWash;
+        uniform sampler2D uPlates; uniform float uPlatesTile;`)
       .replace('#include <map_fragment>', `#include <map_fragment>
         float h = vShellW.y;                              // height above the pitch (m)
         float along = vShellUv.x;                         // metres along the wall
@@ -110,6 +113,9 @@ function wallMaterial(preset, st) {
         float rim = step(uBand1, h);
         col = mix(col, uBand, band);
         col = mix(col, uRim, rim);
+        // photo steel plates (ambientCG): grain, scuffs and roughness variation
+        vec4 plt = texture2D(uPlates, vec2(along, prof) / uPlatesTile);
+        col *= mix(1.0, plt.r * 2.0, 0.55 * (1.0 - band));
         diffuseColor.rgb = col;
         // LED lines: foot of the ramp, under the band, on the rim
         float ledFoot = aaLine(abs(prof + 2.3), 0.035);
@@ -118,7 +124,7 @@ function wallMaterial(preset, st) {
         vec3 shellEmis = team * (ledFoot * uLed.x + (ledBand + ledRim) * uLed.y);
         shellEmis += team * uWash * ramp * (1.0 - smoothstep(-2.6, -0.6, prof));   // team light up the ramp
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0), clamp(ledFoot + ledBand + ledRim, 0.0, 1.0) * 0.6);
-        float shellRough = mix(0.36, 0.28, rim) + seam * 0.2 + perf * 0.15;
+        float shellRough = mix(0.36, 0.28, rim) + seam * 0.2 + perf * 0.15 + (plt.a - 0.5) * 0.35;
         float shellMetal = mix(0.45, 0.7, rim + band * 0.5);`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = shellRough;')
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = shellMetal;')

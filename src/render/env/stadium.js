@@ -7,9 +7,13 @@
 // createStadium(ctx) -> { object3d, screenMounts, update(view, dt, camera), setCrowd(q), setDetail(level),
 //                        setScreenLights(fn), dispose() }
 // Static parts use the baked lightmap when stadiumMaps.js has one (tools/blender/arena_build.py --bake).
+// From Medium up they also carry photo surface detail (env/detail.js: concrete, painted
+// steel, roof sheeting, plastic seats, steel plates) on top of the bake.
 import * as THREE from 'three';
 import { decodeMesh } from '../meshpack.js';
 import { rng } from './textures.js';
+import { presetDir } from '../lighting/lighting.js';
+import { detailTexture, detailTile, DETAIL_GLSL } from './detail.js';
 import { STADIUM_META, STADIUM_B64, CROWD_META, CROWD_B64, FLOODLIGHTS, LIGHTMAP_MAX, LIGHTMAP_WEBP, screenMounts } from './stadiumMesh.js';
 
 // outer footprint of the bowl (uu, rounded rectangle: half extents A, B, corner radius R), for the
@@ -255,37 +259,72 @@ export function createStadium(ctx) {
     ? new THREE.MeshBasicMaterial({ vertexColors: true, lightMap, lightMapIntensity: LIGHTMAP_MAX * Math.PI, ...o })
     : new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, ...o }));
   const std = (o) => track(new THREE.MeshStandardMaterial({ vertexColors: true, ...o }));
-  // screen light (setScreenLights): added to the lightmap's irradiance, normal from screen derivatives
+  // screen light (setScreenLights): added to the lightmap's irradiance, normal from screen derivatives.
+  // Photo detail (DETAIL, Medium+): albedo grain and stains, and a normal-mapped relief that shades
+  // the baked light by the sun direction (the bake has no direction of its own).
   const screenU = makeScreenUniforms();
   let screenLights = null;
-  const screenLit = (m) => {
+  const sunL = { value: presetDir(L.key.azimuth, L.key.elevation) };
+  const bakedLit = (m, det = null) => {
     if (!m.isMeshBasicMaterial) return m;
+    const u = { ...screenU, uSunL: sunL };
+    const mode = det?.mode ?? 0;
+    if (det) {
+      u.uDet = { value: detailTexture(det.tex) };
+      u.uDetP = { value: new THREE.Vector4(detailTile(det.tex) * (det.scale ?? 1), 1, det.amount ?? 0.8, det.bump ?? 1) };
+      m.userData.detail = true;
+    }
     m.onBeforeCompile = (sh) => {
-      Object.assign(sh.uniforms, screenU);
+      Object.assign(sh.uniforms, u);
       sh.vertexShader = sh.vertexShader
-        .replace('#include <common>', '#include <common>\n#ifdef SCREEN_LIGHT\nvarying vec3 vScrW;\n#endif')
-        .replace('#include <fog_vertex>', '#include <fog_vertex>\n#ifdef SCREEN_LIGHT\nvScrW = (modelMatrix * vec4(transformed, 1.0)).xyz;\n#endif');
+        .replace('#include <common>', '#include <common>\n#if defined(SCREEN_LIGHT) || defined(DETAIL)\nvarying vec3 vScrW;\n#endif')
+        .replace('#include <fog_vertex>', '#include <fog_vertex>\n#if defined(SCREEN_LIGHT) || defined(DETAIL)\nvScrW = (modelMatrix * vec4(transformed, 1.0)).xyz;\n#endif');
       sh.fragmentShader = sh.fragmentShader
-        .replace('#include <common>', '#include <common>\n#ifdef SCREEN_LIGHT\nvarying vec3 vScrW;\n' + SCREEN_GLSL + '\n#endif')
-        .replace('#include <aomap_fragment>', `#ifdef SCREEN_LIGHT
+        .replace('#include <common>', `#include <common>
+          #if defined(SCREEN_LIGHT) || defined(DETAIL)
+          varying vec3 vScrW;
+          #endif
+          #ifdef SCREEN_LIGHT
+          ${SCREEN_GLSL}
+          #endif
+          #ifdef DETAIL
+          uniform sampler2D uDet; uniform vec4 uDetP; uniform vec3 uSunL;
+          ${DETAIL_GLSL}
+          #endif`)
+        .replace('#include <color_fragment>', `#include <color_fragment>
+          #ifdef DETAIL
+          vec3 bkN = normalize(cross(dFdx(vScrW), dFdy(vScrW)));
+          if (dot(bkN, cameraPosition - vScrW) < 0.0) bkN = -bkN;
+          vec4 dt = detailSample(uDet, vScrW, bkN, uDetP.x, ${mode});
+          // weathering: the same photo far larger, streaked down vertical faces
+          float stain = texture2D(uDet, vec2(dot(vScrW.xz, vec2(0.7071)) / (uDetP.x * 7.0), vScrW.y / (uDetP.x * 28.0))).r * 2.0;
+          diffuseColor.rgb *= mix(1.0, dt.x, uDetP.z) * mix(1.0, stain, uDetP.z * 0.55 * (1.0 - abs(bkN.y)));
+          vec3 bkNp = normalize(bkN + dt.yzw * uDetP.w);
+          // relief lit by the sun on top and by light bounced off the sunlit pitch underneath
+          vec3 detL = bkN.y < -0.3 ? normalize(vec3(uSunL.x, -0.7, uSunL.z)) : uSunL;
+          float detBump = (max(dot(bkNp, detL), 0.0) + 0.45) / (max(dot(bkN, detL), 0.0) + 0.45);
+          #endif`)
+        .replace('#include <aomap_fragment>', `#ifdef DETAIL
+          reflectedLight.indirectDiffuse *= detBump;
+          #endif
+          #ifdef SCREEN_LIGHT
           vec3 scrN = normalize(cross(dFdx(vScrW), dFdy(vScrW)));
           if (dot(scrN, cameraPosition - vScrW) < 0.0) scrN = -scrN;   // face the viewer (double-sided roof)
           reflectedLight.indirectDiffuse += screenIrradiance(vScrW, scrN) * RECIPROCAL_PI;
           #endif
           #include <aomap_fragment>`);
     };
-    m.customProgramCacheKey = () => 'tp-baked-scr';
+    m.customProgramCacheKey = () => 'tp-baked-' + (det ? det.tex + mode : 'plain');
     return m;
   };
   const mats = {
-    concrete: screenLit(baked({})),
-    seat: screenLit(baked({})),
-    roof: screenLit(baked({ side: THREE.DoubleSide })),
-    dark: screenLit(baked({})),
-    steel: screenLit(baked({})),
+    concrete: bakedLit(baked({}), { tex: 'concrete', amount: 1.0, bump: 1.4 }),
+    seat: bakedLit(baked({}), { tex: 'seat', amount: 0.6, bump: 0.6 }),
+    roof: bakedLit(baked({ side: THREE.DoubleSide }), { tex: 'roof', mode: 1, scale: 2, amount: 1.0, bump: 1.6 }),
+    dark: bakedLit(baked({}), { tex: 'plates', amount: 0.8, bump: 1.0 }),
+    steel: bakedLit(baked({}), { tex: 'steel', amount: 0.6, bump: 0.8 }),
     steel_rt: std({ roughness: 0.4, metalness: 0.6 }),
     dark_rt: std({ roughness: 0.45, metalness: 0.4 }),
-    tree: track(new THREE.MeshLambertMaterial({ vertexColors: true })),
     glow: track(new THREE.MeshBasicMaterial({ vertexColors: true, color: new THREE.Color().setScalar(3.2 * E) })),
     lamp: track(new THREE.MeshBasicMaterial({ vertexColors: true, color: new THREE.Color(L.floodlights.color).multiplyScalar(L.floodlights.intensity * 0.9) })),
     flag: std({ roughness: 0.7, side: THREE.DoubleSide }),
@@ -328,14 +367,16 @@ export function createStadium(ctx) {
 
   const crowd = buildCrowd(L, screenU);
   const screenMats = [...['concrete', 'seat', 'roof', 'dark', 'steel'].map((k) => mats[k]).filter((m) => m.isMeshBasicMaterial), crowd.material];
-  function setScreenLightDefine(on) {
-    for (const m of screenMats) {
-      if (!!m.defines?.SCREEN_LIGHT === on) continue;
+  function setDefine(name, on, list) {
+    for (const m of list) {
+      if (!!m.defines?.[name] === on) continue;
       m.defines = m.defines || {};
-      if (on) m.defines.SCREEN_LIGHT = ''; else delete m.defines.SCREEN_LIGHT;
+      if (on) m.defines[name] = ''; else delete m.defines[name];
       m.needsUpdate = true;
     }
   }
+  const setScreenLightDefine = (on) => setDefine('SCREEN_LIGHT', on, screenMats);
+  const detailMats = Object.values(mats).filter((m) => m.userData.detail);
   track(crowd.geometry); track(crowd.material);
   group.add(crowd);
 
@@ -363,6 +404,7 @@ export function createStadium(ctx) {
     setDetail(level) {
       glows.visible = level > 0;
       setScreenLightDefine(level > 0);
+      setDefine('DETAIL', level > 0, detailMats);
       if (meshes.flag) meshes.flag.visible = level > 0;
     },
     dispose() { for (const d of disposables) d.dispose && d.dispose(); },

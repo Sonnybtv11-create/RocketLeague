@@ -170,3 +170,7 @@ of the importer. `?procedural=1` in the URL shows the older code-built car and b
   (`assets/soccar/*.bin`), licensed GPL-3.0. Kept unmodified in `tools/arena/soccar/` and packed into
   `src/sim/soccarMesh.js`; the visible arena shell is derived from it. Details in
   `tools/arena/soccar/SOURCE.md`.
+- **Photo textures**: CC0 texture sets from [ambientCG](https://ambientcg.com) (concrete, painted
+  steel, roof sheeting, plastic, steel plates, bark, building facades), packed by
+  `tools/assets/pack_textures.py` into `src/render/env/sceneryTextures.js`. The list, and how to
+  fetch them again, is in `tools/assets/SOURCES.md`.

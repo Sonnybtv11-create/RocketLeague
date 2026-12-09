@@ -153,6 +153,16 @@ the sim runs slower than real time.
     or hangs his head if it lost.
   - `meshpack.js`: decoder for the Blender exports. `env/`: arena, goals, pads, stadium. `vfx/`,
     `post.js`.
+  - `env/scenery.js`: what the game cameras can see outside the stadium, and only that
+    (`tools/blender/scenery_build.py` casts rays from camera points over the pitch past the stands
+    and roof, and drops what none reaches; no camera ever sees the ground). A downtown of modelled
+    towers to the east with photo facades, whose tops show over the roof, and the tall cypresses
+    round the plaza whose tops show between the stands and the roof. `env/trees.js` draws those as
+    impostors of a full 3D cypress rendered by `tools/blender/tree_impostors.py`. The city has its
+    own long aerial haze. `env/detail.js` layers tiling photo detail (concrete, roof sheeting,
+    painted steel, plates) on the baked stadium from Medium up. Photo assets are CC0 from
+    ambientCG / Poly Haven, listed in `tools/assets/SOURCES.md` and packed by
+    `tools/assets/pack_textures.py` (`sceneryTextures.js`).
   - `env/turf.js`: the pitch turf. A procedural blade map (tufts of flat blades, 1 m tile, mirrored on
     alternate mow stripes) drives both the flat floor (every level; the only turf on Low) and the 3D
     grass: shell layers in a patch that follows the camera (Medium and up), plus virtual sub-layers

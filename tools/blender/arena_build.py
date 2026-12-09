@@ -108,9 +108,6 @@ M = {
     'lamp': mat('lamp.face', (1.0, 0.96, 0.88), emit=30),
     'flag_blue': mat('flag.blue', BLUE),
     'flag_orange': mat('flag.orange', ORANGE),
-    'tree': mat('tree.cypress', (0.03, 0.075, 0.03), rough=0.9),
-    'tree_dark': mat('tree.cypress_dark', (0.02, 0.05, 0.025), rough=0.9),
-    'trunk': mat('tree.trunk', (0.12, 0.08, 0.05), rough=0.9),
 }
 BAKED_SLOTS = ('concrete', 'seat', 'steel', 'roof', 'dark')
 
@@ -525,33 +522,7 @@ def export_crowd(seats, light):
 
 
 
-# ------------------------------------------------------------------ cypress trees round the stadium
-def build_trees():
-    """Tall Mediterranean cypresses in a loose ring outside the bowl (their tops show over the roof)."""
-    tb = Builder('trees')
-    rnd = random.Random(11)
-    ring = bowl_ring(BACK_D + 9.0, 0.0, step=7.0)
-    for i, (p, nrm, ci) in enumerate(ring):
-        for k in range(2 if ci < 0 else 1):
-            q = p + nrm * (rnd.uniform(0, 14) + k * 9) + Vector((-nrm.y, nrm.x, 0)) * rnd.uniform(-2.5, 2.5)
-            h = rnd.uniform(30, 46); r = h * rnd.uniform(0.085, 0.11)
-            dark = rnd.random() < 0.5
-            m = M['tree_dark'] if dark else M['tree']
-            segs, rings_ = 6, 7
-            prev = None
-            for j in range(rings_ + 1):
-                t = j / rings_
-                z = q.z + h * t
-                rad = r * (math.sin(math.pi * min(1.0, 0.12 + t * 0.95)) ** 0.8) * (1.0 + 0.12 * math.sin(j * 2.1 + i))
-                cur = [q + Vector((math.cos(a) * rad, math.sin(a) * rad, h * t)) for a in [2 * math.pi * s / segs + j * 0.4 for s in range(segs)]]
-                if prev:
-                    for s in range(segs):
-                        s2 = (s + 1) % segs
-                        tb.face((prev[s], prev[s2], cur[s2], cur[s]), m)
-                prev = cur
-            tb.face(prev[::-1], m)
-            beam(tb, q - Vector((0, 0, 0.5)), q + Vector((0, 0, h * 0.1)), r * 0.25, Vector((1, 0, 0)), M['trunk'])
-    return tb.obj()
+# (the trees round the stadium are impostors now: tools/blender/tree_impostors.py, scenery_build.py)
 
 
 # ------------------------------------------------------------------ lightmap bake (Cycles)
@@ -761,8 +732,7 @@ if __name__ == '__main__':
     ground = build_ground()
     flags = build_flags()
     housings = build_screens(shell, rings)
-    trees = build_trees()
-    for o in (stands, roof, lights, ground, flags, housings, trees): print('object', o.name, len(o.data.polygons), 'faces')
+    for o in (stands, roof, lights, ground, flags, housings): print('object', o.name, len(o.data.polygons), 'faces')
     print('seats', len(seats), 'mounts', len(MOUNTS), {k: sum(1 for m in MOUNTS if m['kind'] == k) for k in ('jumbo', 'ribbon', 'board', 'tower')})
     preset = load_preset()
     k = preset['key']
@@ -784,7 +754,7 @@ if __name__ == '__main__':
         lm_path = save_lightmap(img, os.path.join(HERE, 'models', 'arena_lightmap.webp'))
     elif os.path.exists(os.path.join(HERE, 'models', 'arena_lightmap.webp')) and FLAG('--reuse-lightmap'):
         lm_path = os.path.join(HERE, 'models', 'arena_lightmap.webp')
-    hdr = export([baked], [lights, flags, trees], export_crowd(seats, light), MOUNTS, lamps, lightmap=lm_path)
+    hdr = export([baked], [lights, flags], export_crowd(seats, light), MOUNTS, lamps, lightmap=lm_path)
     print('slots', [(p['slot'], p['nv'], p['ni'] // 3) for p in hdr['parts']])
     if arg('--preview'):
         preview(arg('--preview'), {

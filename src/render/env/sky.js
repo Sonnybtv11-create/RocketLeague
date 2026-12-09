@@ -1,6 +1,6 @@
 // Procedural sky dome driven by the arena's lighting preset (render/lighting/presets.js `sky`):
 // zenith/horizon gradient, glow and disc around the sun (or moon), drifting cumulus, stars and city
-// light pollution for night skies. Plus the distant scenery silhouettes (tinted by `backdrop`).
+// light pollution for night skies. (The land and city round the stadium are env/scenery.js.)
 import * as THREE from 'three';
 import { rng } from './textures.js';
 
@@ -100,51 +100,3 @@ export function createSky(preset, sunDir, radius = 1800) {
   return mesh;
 }
 
-// Distant scenery: mountain range and green hills, one mesh with vertex colours already blended
-// towards a daylight haze; the preset's backdrop tint darkens / warms it for other times of day.
-export function createScenery(preset) {
-  const R = rng(4242);
-  const pos = [], col = [], idx = [];
-  const haze = new THREE.Color(0xa9c6dc);
-  const push = (x, y, z, c) => { pos.push(x, y, z); col.push(c.r, c.g, c.b); return pos.length / 3 - 1; };
-  const tmp = new THREE.Color();
-  // ring silhouette: N segments, heights from layered noise
-  const ring = (radius, base, amp, seg, cLow, cHigh, hazeAmt, snow, seed) => {
-    const r2 = rng(seed);
-    const ph = [r2() * 6, r2() * 6, r2() * 6];
-    const hs = [];
-    for (let i = 0; i <= seg; i++) {
-      const a = i / seg * Math.PI * 2;
-      let h = Math.sin(a * 2 + ph[0]) * 0.35 + Math.sin(a * 5 + ph[1]) * 0.25 + Math.sin(a * 11 + ph[2]) * 0.12 + (r2() - 0.5) * 0.12;
-      h = base + amp * Math.max(0.05, 0.5 + h);
-      hs.push(h);
-    }
-    // a few dominant peaks
-    for (let p = 0; p < 3; p++) {
-      const c = Math.floor(r2() * seg), w = 6 + Math.floor(r2() * 6), peak = amp * (1.2 + r2());
-      for (let k = -w; k <= w; k++) { const i = (c + k + seg) % seg; hs[i] = Math.max(hs[i], base + peak * (1 - Math.abs(k) / (w + 1))); }
-    }
-    hs[seg] = hs[0];
-    for (let i = 0; i < seg; i++) {
-      const a0 = i / seg * Math.PI * 2, a1 = (i + 1) / seg * Math.PI * 2;
-      const x0 = Math.cos(a0) * radius, z0 = Math.sin(a0) * radius, x1 = Math.cos(a1) * radius, z1 = Math.sin(a1) * radius;
-      const lowC = tmp.copy(cLow).lerp(haze, hazeAmt).clone();
-      const top0 = tmp.copy(cHigh).lerp(haze, hazeAmt * 0.8).clone();
-      const sn0 = snow && hs[i] > base + amp * 1.05 ? new THREE.Color(0xeef3f8).lerp(haze, 0.35) : top0;
-      const sn1 = snow && hs[i + 1] > base + amp * 1.05 ? new THREE.Color(0xeef3f8).lerp(haze, 0.35) : top0;
-      const a = push(x0, -30, z0, lowC), b = push(x1, -30, z1, lowC);
-      const c = push(x1, hs[i + 1], z1, sn1), d = push(x0, hs[i], z0, sn0);
-      idx.push(a, c, b, a, d, c);
-    }
-  };
-  ring(1500, 20, 150, 160, new THREE.Color(0x4d6378), new THREE.Color(0x7d8fa3), 0.55, true, 11);
-  ring(1100, 0, 45, 120, new THREE.Color(0x2f4a2c), new THREE.Color(0x4a6a3a), 0.35, false, 23);
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  g.setIndex(idx);
-  const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, fog: false, color: new THREE.Color(preset?.backdrop?.tint ?? 0xffffff) }));
-  m.name = 'scenery';
-  m.frustumCulled = false;
-  return m;
-}
