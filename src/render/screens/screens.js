@@ -1,9 +1,10 @@
 // In-arena screens: LED video boards (jumbo), ribbons, pitch-side boards and towers.
 //
-//   createScreens(ctx, mounts) -> { object3d, update(dt, matchView, events), setQuality(name), lights, dispose() }
+//   createScreens(ctx, mounts, { theme }) -> { object3d, update(dt, matchView, events), setQuality(name), lights, dispose() }
 //
-// mounts come from the arena module (docs/arena-screens-contract.md §1). Every arena's screens behave
-// the same way: the rules are in MANUAL.md next to this file.
+// mounts come from the arena module (docs/arena-screens-contract.md §1); `theme` names the arena's
+// screen theme (themes/index.js: its look, sponsors, copy and display build). Every arena's screens
+// follow the same state machine: the rules are in MANUAL.md next to this file.
 //
 // Pipeline per frame:
 //   director (director.js)  match view + events -> ONE active program for the whole arena
@@ -13,9 +14,11 @@
 //   LED shader (led.js)     one draw call per surface; dots, sweep, split, flash, haze
 //   emission (emission.js)  lights coloured by the content (per quality level)
 //
-// Dev: ?screens=goal:1@1.2 (program[:team][@frozen time]) forces a program; window.__screens.
+// Dev: ?screens=goal:1@1.2 (program[:team][@frozen time]) forces a program; ?screentheme=<id>
+// overrides the theme; window.__screens.
 import * as THREE from 'three';
-import { KINDS, LOOP_WIDTH } from './kinds.js';
+import { KINDS, LOOP_WIDTH, BAND_MAX_WIDTH, PANEL_CLUSTER_RATIO, PANEL_SLOTS, kindFor } from './kinds.js';
+import { resolveTheme } from './themes/index.js';
 import { createDirector } from './director.js';
 import { ContentSurface } from './content.js';
 import { createLedMaterial, buildDisplayGeometry, emitterShape, mountBasis, MAX_TILE } from './led.js';
@@ -94,27 +97,55 @@ function createDecoder(renderer) {
   };
 }
 
-export function createScreens(ctx, mounts = []) {
+export function createScreens(ctx, mounts = [], opts = {}) {
   const root = new THREE.Group();
   root.name = 'screens';
   const preset = ctx.lighting || {};
   const emissive = preset.emissive ?? 1;
   const maxAniso = ctx.renderer?.capabilities?.getMaxAnisotropy?.() || 1;
+  const qs = typeof location !== 'undefined' ? new URLSearchParams(location.search) : null;
+  const theme = resolveTheme((qs && qs.get('screentheme')) || opts.theme);
 
   // ---------------------------------------------------------------- displays -> surfaces
   const groups = new Map();
   const displays = [];
+  const panels = [];
   for (const mt of mounts) {
-    const kd = KINDS[mt.kind];
-    if (!kd) { console.warn('[screens] unknown kind', mt.kind, mt.id); continue; }
+    if (!KINDS[mt.kind] || mt.kind === 'band') { console.warn('[screens] unknown kind', mt.kind, mt.id); continue; }
+    // short board chords follow a curved wall: one continuous band, not ad panels
+    const kind = mt.kind === 'board' && mt.width < BAND_MAX_WIDTH ? 'band' : mt.kind;
+    const kd = kindFor(kind, theme);
     const W = Math.max(1, Math.round(mt.width / kd.pitch)), H = Math.max(1, Math.round(mt.height / kd.pitch));
-    const key = kd.loop ? `${mt.kind}:h${H}` : `${mt.kind}:${W}x${H}`;
-    if (!groups.has(key)) groups.set(key, { key, kind: mt.kind, kindDef: kd, displays: [] });
     // 1:1 displays show the variant of the end/half they stand in (|z| < 1 m: variant 0)
     const z = mt.center[2];
-    const d = { mount: mt, kind: mt.kind, kindDef: kd, W, H, phase: 0, variant: kd.loop ? -1 : (z > 1 ? 1 : 0), scale: 1 };
-    groups.get(key).displays.push(d);
+    const variant = kd.loop ? -1 : (z > 1 ? 1 : 0);
+    const d = { mount: mt, kind, kindDef: kd, W, H, phase: 0, variant, slot: 0, row: variant, scale: 1 };
     displays.push(d);
+    if (kind === 'board') { panels.push(d); continue; }
+    const key = kd.loop ? `${kind}:h${H}` : `${kind}:${W}x${H}`;
+    if (!groups.has(key)) groups.set(key, { key, kind, kindDef: kd, displays: [], slots: 1 });
+    groups.get(key).displays.push(d);
+  }
+  // board panels: panels of similar width share one surface. Each panel's LEDs are spaced to fit
+  // the cluster's width (within PANEL_CLUSTER_RATIO), so every panel shows exactly one whole ad;
+  // neighbours along the wall alternate between ad slots.
+  const byWidth = [...panels].sort((p, q) => p.W - q.W);
+  const clusters = [];
+  for (const d of byWidth) {
+    const c = clusters[clusters.length - 1];
+    if (c && d.W / c[0].W <= PANEL_CLUSTER_RATIO && d.H === c[0].H) c.push(d); else clusters.push([d]);
+  }
+  for (const c of clusters) {
+    const U = c[Math.floor(c.length / 2)].W;
+    const key = `board:${U}x${c[0].H}`;
+    const g = { key, kind: 'board', kindDef: c[0].kindDef, displays: [], slots: PANEL_SLOTS };
+    for (const d of panels) if (c.includes(d)) {   // mount order = order along the wall
+      d.W = U;
+      d.slot = g.displays.length % PANEL_SLOTS;
+      d.row = d.slot * 2 + d.variant;
+      g.displays.push(d);
+    }
+    groups.set(key, g);
   }
 
   const decoder = ctx.renderer ? createDecoder(ctx.renderer) : null;
@@ -124,10 +155,11 @@ export function createScreens(ctx, mounts = []) {
     const kd = g.kindDef;
     let SW, SH;
     if (kd.loop) {
-      const maxW = Math.max(...g.displays.map((d) => d.W));
-      SW = g.kind === 'board' ? Math.min(LOOP_WIDTH, maxW) : Math.min(LOOP_WIDTH, maxW);
+      // one loop row: displays chained along a wall continue each other, so even short ones
+      // (bands) get the full loop rather than a short repeat
+      SW = LOOP_WIDTH;
       SH = g.displays[0].H;
-      if (g.kind === 'ribbon') chainPhases(g.displays, SW);
+      chainPhases(g.displays, SW);
     } else {
       const d0 = g.displays[0];
       // beyond a 1024-LED surface a 1:1 display shows its content at an integer LED scale
@@ -135,13 +167,14 @@ export function createScreens(ctx, mounts = []) {
       for (const d of g.displays) d.scale = scale;
       SW = Math.ceil(d0.W / scale); SH = Math.ceil(d0.H / scale);
     }
-    const content = new ContentSurface(g.kind, SW, SH, { zones: kd.zones });
+    const content = new ContentSurface(g.kind, SW, SH, { zones: kd.zones, slots: g.slots, theme });
+    const rows = content.rows;
     // Content upload path (MANUAL.md §7). Uploading straight into an sRGB texture is ~15x slower
     // than into a plain one (ANGLE converts on the CPU: 4.7 ms vs 0.3 ms for an 800x900 surface on
     // the dev Mac). So the pixels go raw into a plain texture, and a one-triangle GPU pass decodes
     // them into an sRGB render target, whose mipmaps the GPU then builds in linear light (far screens
     // average like real LEDs, without darkening).
-    const raw = new THREE.DataTexture(content.S.data, SW, SH * 2, THREE.RGBAFormat, THREE.UnsignedByteType);
+    const raw = new THREE.DataTexture(content.S.data, SW, SH * rows, THREE.RGBAFormat, THREE.UnsignedByteType);
     raw.flipY = false;
     raw.name = `screens.${g.key}.raw`;
     let tex, rt = null;
@@ -150,7 +183,7 @@ export function createScreens(ctx, mounts = []) {
       raw.colorSpace = THREE.NoColorSpace;
       raw.magFilter = raw.minFilter = THREE.NearestFilter;
       raw.generateMipmaps = false;
-      rt = new THREE.WebGLRenderTarget(SW, SH * 2, {
+      rt = new THREE.WebGLRenderTarget(SW, SH * rows, {
         colorSpace: THREE.SRGBColorSpace, depthBuffer: false, stencilBuffer: false,
         generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.NearestFilter,
         wrapS, wrapT: THREE.ClampToEdgeWrapping, anisotropy: Math.min(maxAniso, ANISO),
@@ -168,7 +201,7 @@ export function createScreens(ctx, mounts = []) {
     }
     tex.name = `screens.${g.key}`;
     raw.needsUpdate = true;
-    const mat = createLedMaterial({ texture: tex, texW: SW, texH: SH * 2, emitter: emitterShape(kd.fill, kd.round) });
+    const mat = createLedMaterial({ texture: tex, texW: SW, texH: SH * rows, rowH: SH, emitter: emitterShape(kd.fill, kd.round) });
     // the dark LED face picks up a little of the arena's ambient light
     if (preset.ambient) mat.uniforms.uPanel.value.set(preset.ambient.sky).multiplyScalar(0.012 * (preset.ambient.intensity ?? 1)).addScalar(0.002);
     const geo = buildDisplayGeometry(g.displays);
@@ -176,7 +209,7 @@ export function createScreens(ctx, mounts = []) {
     mesh.name = `screens.${g.key}`;
     mesh.renderOrder = 1;
     root.add(mesh);
-    const s = { key: g.key, kind: g.kind, kindDef: kd, content, raw, rt, tex, mat, mesh, geo, displays: g.displays, scroll: 0, bytes: SW * SH * 2 * 4, sweep: null };
+    const s = { key: g.key, kind: g.kind, kindDef: kd, content, raw, rt, tex, mat, mesh, geo, displays: g.displays, scroll: 0, bytes: SW * SH * rows * 4, sweep: null };
     if (rt) decode(s);
     for (const d of g.displays) d.surface = s;
     surfaces.push(s);
@@ -185,7 +218,6 @@ export function createScreens(ctx, mounts = []) {
 
   // ---------------------------------------------------------------- director, emission
   const director = createDirector();
-  const qs = typeof location !== 'undefined' ? new URLSearchParams(location.search) : null;
   if (qs && qs.get('screens')) director.force(qs.get('screens'));
   const emission = createEmission(ctx, root, displays);
   let qName = 'high';
@@ -256,6 +288,7 @@ export function createScreens(ctx, mounts = []) {
     get state() { return director.state; },
     surfaces, displays, stats,
     get lights() { return emission.lights; },
+    theme: theme.id,
   };
   if (typeof window !== 'undefined') window.__screens = dbg;
   return api;

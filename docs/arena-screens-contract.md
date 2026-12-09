@@ -37,13 +37,14 @@ tell the other side.
 |---|---|---|---|
 | `jumbo` | big video board: score, replays, goal celebrations | 12–20 m wide, ~16:9 | 2.5 cm |
 | `ribbon` | long, thin LED band on stand fascias and around tiers | 0.6–2.6 m tall, any length | 2.0 cm |
-| `board` | pitch-side or goal-side LED advertising board | 0.8–1.2 m tall, 4–12 m long | 1.5 cm |
+| `board` | pitch-side or goal-side LED advertising board: panels of 2.5–16 m show one whole ad each; flat chords under 2.5 m that follow a curved wall run as one continuous band | 0.8–1.2 m tall | 1.5 cm |
 | `tower` | vertical or pillar display (corners, entrances) | 1–3 m wide, 4–12 m tall | 2.0 cm |
 
 - Resolution = `round(size / pitch)` on each axis, so every screen of a kind has the same physical
   pixel size. A surface over 1024 px on an axis is split into tiles that render as one seamless
   display.
-- A new kind needs a row here first.
+- A new kind needs a row here first. Pitches are defaults: an arena's screen theme may set its own
+  (its LED hardware; `src/render/screens/MANUAL.md` §12).
 
 ## 3. What the arena owns vs what the screens system owns
 
@@ -74,11 +75,13 @@ moving or removing lights never recompiles materials. A light shows while it hol
 
 - The arena module (`src/render/env/stadiumMesh.js`, re-exported by `env/stadium.js`) exports
   `screenMounts`. `environment.js` passes them to
-  `createScreens(ctx, mounts)` from `src/render/screens/`, which returns
+  `createScreens(ctx, mounts, { theme })` from `src/render/screens/` (`theme`: the arena's screen
+  theme, `ARENA_SCREENS` in `environment.js`), which returns
   `{ update(dt, matchView, events), setQuality(name), dispose() }`.
 - The DFH stadium's mounts: 2 jumbos (one per end, 16 × 9 m), 138 ribbons (every tier fascia and
-  the roof edge, one flat chord per facet of the bowl), 19 boards (the wall's board band, on the
-  straight runs of the real Soccar wall, never across a goal mouth) and 4 corner towers. The
+  the roof edge, one flat chord per facet of the bowl), 72 boards (the wall's board band all round
+  the real Soccar wall: 26 panels of 8–10 m on the straight runs and 46 short chords on the curved
+  corners, never across a goal mouth) and 4 corner towers. The
   ribbons fill their fascias: about 1.8 m on the stand front, 2.5 m on the concourse and 2.3 m on
   the roof edge. The temporary mounts the screens system tested on are deleted.
 - Whichever branch merges second does the integration and rebuilds `index.html`. Never merge the

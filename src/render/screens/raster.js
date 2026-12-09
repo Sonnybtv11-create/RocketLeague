@@ -140,6 +140,102 @@ export class Surface {
     }
   }
 
+  // ---------------------------------------------------------------- shapes (logos, art)
+  // Everything is sampled at LED centres (x + 0.5, y + 0.5), so shapes are crisp LED art at any size.
+
+  // filled polygon (even-odd), pts = [x0, y0, x1, y1, ...] in view coordinates (floats allowed)
+  poly(pts, c, a = 1) {
+    const n = pts.length >> 1;
+    if (n < 3) return;
+    let ymin = Infinity, ymax = -Infinity;
+    for (let i = 1; i < pts.length; i += 2) { ymin = Math.min(ymin, pts[i]); ymax = Math.max(ymax, pts[i]); }
+    const xs = [];
+    for (let y = Math.floor(ymin); y <= Math.ceil(ymax); y++) {
+      const sy = y + 0.5;
+      xs.length = 0;
+      for (let i = 0, j = n - 1; i < n; j = i++) {
+        const yi = pts[i * 2 + 1], yj = pts[j * 2 + 1];
+        if ((yi > sy) !== (yj > sy)) xs.push(pts[i * 2] + (sy - yi) / (yj - yi) * (pts[j * 2] - pts[i * 2]));
+      }
+      xs.sort((p, q) => p - q);
+      for (let k = 0; k + 1 < xs.length; k += 2) {
+        const x0 = Math.ceil(xs[k] - 0.5), x1 = Math.ceil(xs[k + 1] - 0.5);
+        if (x1 > x0) this.rect(x0, y, x1 - x0, 1, c, a);
+      }
+    }
+  }
+
+  // filled ellipse / circle
+  ellipse(cx, cy, rx, ry, c, a = 1) {
+    if (rx <= 0 || ry <= 0) return;
+    for (let y = Math.floor(cy - ry); y <= Math.ceil(cy + ry); y++) {
+      const dy = (y + 0.5 - cy) / ry;
+      if (dy * dy > 1) continue;
+      const hw = rx * Math.sqrt(1 - dy * dy);
+      const x0 = Math.ceil(cx - hw - 0.5), x1 = Math.ceil(cx + hw - 0.5);
+      if (x1 > x0) this.rect(x0, y, x1 - x0, 1, c, a);
+    }
+  }
+  disc(cx, cy, r, c, a = 1) { this.ellipse(cx, cy, r, r, c, a); }
+
+  // ring between radii r0 < r1, optionally only the arc a0..a1 (radians, 0 = right, clockwise on screen)
+  ring(cx, cy, r0, r1, c, a0 = 0, a1 = Math.PI * 2) {
+    const full = a1 - a0 >= Math.PI * 2 - 1e-6;
+    for (let y = Math.floor(cy - r1); y <= Math.ceil(cy + r1); y++) {
+      for (let x = Math.floor(cx - r1); x <= Math.ceil(cx + r1); x++) {
+        const dx = x + 0.5 - cx, dy = y + 0.5 - cy, d2 = dx * dx + dy * dy;
+        if (d2 > r1 * r1 || d2 < r0 * r0) continue;
+        if (!full) {
+          let ang = Math.atan2(dy, dx); if (ang < a0) ang += Math.PI * 2;
+          if (ang < a0 || ang > a1) continue;
+        }
+        this.rect(x, y, 1, 1, c);
+      }
+    }
+  }
+
+  // thick line (a quad), w in LEDs
+  line(x0, y0, x1, y1, w, c, a = 1) {
+    const dx = x1 - x0, dy = y1 - y0, L = Math.hypot(dx, dy) || 1;
+    const nx = -dy / L * w / 2, ny = dx / L * w / 2;
+    this.poly([x0 + nx, y0 + ny, x1 + nx, y1 + ny, x1 - nx, y1 - ny, x0 - nx, y0 - ny], c, a);
+  }
+
+  // diagonal highlight band (a glint over lit LEDs): LEDs brighter than `min` inside the band at
+  // position `pos` (view x of the band's centre at y = 0) move towards white by k
+  glint(x, y, w, h, pos, width, k = 0.6, min = 0x30) {
+    const d = this.data;
+    for (let yy = 0; yy < h; yy++) {
+      const cx = pos + yy * 0.6;
+      const xa = Math.max(x, Math.floor(cx - width / 2)), xb = Math.min(x + w, Math.ceil(cx + width / 2));
+      const py = y + yy + this.oy;
+      if (py < this.cy0 || py >= this.cy1) continue;
+      for (let xx = xa; xx < xb; xx++) {
+        const px = xx + this.ox;
+        if (px < this.cx0 || px >= this.cx1) continue;
+        const i = (py * this.w + px) * 4;
+        if (Math.max(d[i], d[i + 1], d[i + 2]) < min) continue;
+        d[i] += (255 - d[i]) * k; d[i + 1] += (255 - d[i + 1]) * k; d[i + 2] += (255 - d[i + 2]) * k;
+      }
+    }
+  }
+
+  // draw with fn(tmp) into a temporary w x h surface, then copy it here turned 90 degrees
+  // anticlockwise (it reads bottom to top), its top-left corner at (x, y): h wide, w tall. LEDs the
+  // drawing left at `key` stay as they were here.
+  rotated(w, h, x, y, fn, key = 0xff00fe) {
+    w = Math.max(1, Math.round(w)); h = Math.max(1, Math.round(h));
+    const T = new Surface(w, h);
+    T.clear(key);
+    fn(T);
+    const kp = (key >> 16 & 255) | (key & 0xff00) | ((key & 255) << 16);
+    for (let ty = 0; ty < h; ty++) for (let tx = 0; tx < w; tx++) {
+      const i = (ty * w + tx) * 4, d = T.data;
+      if (((d[i]) | (d[i + 1] << 8) | (d[i + 2] << 16)) === kp) continue;
+      this.px(x + ty, y + (w - 1 - tx), (d[i] << 16) | (d[i + 1] << 8) | d[i + 2]);
+    }
+  }
+
   // average linear colour of a rectangle, sampled on a stride (cheap: ~1/stride^2 of the LEDs)
   average(x, y, w, h, stride = 4, out = [0, 0, 0]) {
     const d = this.data;

@@ -27,6 +27,9 @@ const { X, Y, H, GW, GD } = ARENA_PARAMS;
 // The arena's lighting preset (render/lighting/presets.js). Every arena names one; a future arena
 // with its own look adds a preset there and points at it here. Dev override: ?light=<preset id>.
 export const ARENA_LIGHTING = 'dfh_day';
+// The arena's screen theme (render/screens/themes/): its screens' look, sponsors and wording.
+// Dev override: ?screentheme=<id>.
+export const ARENA_SCREENS = 'dfh';
 function lightingPresetId(ctx) {
   if (ctx.lightingPreset) return ctx.lightingPreset;
   const m = typeof location !== 'undefined' && /[?&]light=([\w-]+)/.exec(location.search);
@@ -67,7 +70,7 @@ export function createEnvironment(ctx) {
 
   // ------------------------------------------------------------ LED screens (render/screens/MANUAL.md)
   // on the stadium's own mounts (docs/arena-screens-contract.md); the stadium models their housings
-  const screens = createScreens(ctx, stadium.screenMounts);
+  const screens = createScreens(ctx, stadium.screenMounts, { theme: ARENA_SCREENS });
   root.add(screens.object3d);
   stadium.setScreenLights(() => screens.lights);   // the baked stands take the screens' light too
 
